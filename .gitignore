@@ -4,3 +4,7 @@ artifacts/
 .idea/
 *.user
 .DS_Store
+TestResults/
+.vs/
+*.nupkg
+*.snupkg

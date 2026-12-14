@@ -11,4 +11,12 @@ public class SmokeTests
 
         Assert.Equal("RF.CacheManager.Valkey", assembly.GetName().Name);
     }
+
+    [Fact]
+    public void GlideClient_Loads()
+    {
+        var type = typeof(global::Valkey.Glide.GlideClient);
+
+        Assert.Equal("Valkey.Glide", type.Assembly.GetName().Name);
+    }
 }
