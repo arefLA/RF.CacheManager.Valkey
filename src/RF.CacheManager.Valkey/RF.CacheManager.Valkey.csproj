@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+        <Nullable>enable</Nullable>
+        <PackageId>RF.CacheManager.Valkey</PackageId>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Valkey.Glide" Version="[1.2.0]" />
+    </ItemGroup>
+
+</Project>
