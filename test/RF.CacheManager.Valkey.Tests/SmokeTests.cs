@@ -15,7 +15,7 @@ public class SmokeTests
     [Fact]
     public void GlideNativeLibrary_Loads()
     {
-        // Logger.Init calls into Glide's native library, so this fails if the native binary
+        // Logger.SetLoggerConfig calls into Glide's native library, so this fails if the native binary
         // is missing or does not match this OS and CPU. No server is needed.
         var exception = Record.Exception(() => global::Valkey.Glide.Logger.SetLoggerConfig(global::Valkey.Glide.Level.Warn));
 
