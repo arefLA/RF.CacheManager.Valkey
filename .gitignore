@@ -1,0 +1,15 @@
+bin/
+obj/
+artifacts/
+.idea/
+*.user
+.DS_Store
+TestResults/
+.vs/
+*.nupkg
+*.snupkg
+
+# Local agent files (never committed)
+/agent-docs/
+.claude/
+CLAUDE.md
