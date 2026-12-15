@@ -25,6 +25,7 @@ public class ConnectionDisposalIntegrationTests
             .BuildServiceProvider();
         var cache = provider.GetRequiredService<IValkeyCacheManager<Person>>();
         await cache.SetAsync("k", new Person { Id = 1 });
+        await cache.RemoveAsync("k"); // leave no key behind on the shared server
 
         var exception = Record.Exception(provider.Dispose);
 
@@ -39,6 +40,7 @@ public class ConnectionDisposalIntegrationTests
 
         connection.Dispose();
 
+        // Not checked: using a database handed out earlier. Glide 1.2.0 crashes the whole process on a closed client.
         await Assert.ThrowsAsync<ObjectDisposedException>(() => connection.GetDatabaseAsync(default));
     }
 
@@ -48,8 +50,13 @@ public class ConnectionDisposalIntegrationTests
         var connection = NewConnection();
         await connection.GetDatabaseAsync(default);
 
-        connection.Dispose();
-        connection.Dispose();
-        await connection.DisposeAsync();
+        var exception = await Record.ExceptionAsync(async () =>
+        {
+            connection.Dispose();
+            connection.Dispose();
+            await connection.DisposeAsync();
+        });
+
+        Assert.Null(exception);
     }
 }

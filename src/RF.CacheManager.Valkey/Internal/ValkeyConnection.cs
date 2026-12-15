@@ -30,7 +30,7 @@ internal sealed class ValkeyConnection(ConfigurationOptions configuration) : IAs
         return multiplexer.GetDatabase();
     }
 
-    /// <summary>Sync disposal, so <c>using var provider</c> works. Glide has a sync Dispose, so nothing blocks on async code.</summary>
+    /// <summary>Sync disposal, so <c>using var provider</c> works. This calls Glide's own sync Dispose, which closes the native client and may block until that is done.</summary>
     public void Dispose() => TakeConnection()?.Dispose();
 
     public async ValueTask DisposeAsync()
