@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -42,7 +43,8 @@ internal sealed class ValkeyEntryStore(ValkeyConnection connection, string? inst
         if (EntryExpiry.IsExpired(absolute, now)) return null;
 
         if (sliding != EntryExpiry.None)
-            await SlideAsync(db, valkeyKey, absolute, sliding, now, cancellationToken).ConfigureAwait(false);
+            await SlideAsync(db, valkeyKey, absolute, sliding, values[1], values[2], now, cancellationToken)
+                .ConfigureAwait(false);
 
         return (byte[]?)values[0];
     }
@@ -103,7 +105,8 @@ internal sealed class ValkeyEntryStore(ValkeyConnection connection, string? inst
         if (EntryExpiry.IsExpired(absolute, now)) return false;
 
         return sliding == EntryExpiry.None ||
-               await SlideAsync(db, valkeyKey, absolute, sliding, now, cancellationToken).ConfigureAwait(false);
+               await SlideAsync(db, valkeyKey, absolute, sliding, values[0], values[1], now, cancellationToken)
+                   .ConfigureAwait(false);
     }
 
     public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
@@ -114,12 +117,32 @@ internal sealed class ValkeyEntryStore(ValkeyConnection connection, string? inst
         await db.KeyDeleteAsync(new ValkeyKey(KeyFor(key))).WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<bool> SlideAsync(IDatabase db, ValkeyKey key, long absolute, long sliding,
-        DateTimeOffset now, CancellationToken cancellationToken)
+    /// <summary>
+    /// Sets the new expiry only if the entry still has the expiry fields that were read (compared as text, because
+    /// ticks are too big for Lua numbers). If another caller replaced the entry in between, the new entry keeps its own expiry.
+    /// Returns 1 when the key exists (expiry set, or left alone because the entry changed), 0 when it is gone.
+    /// Sent as text on every call: the database handle cannot send a script by its hash.
+    /// </summary>
+    private const string SlideScript =
+        """
+        local v = redis.call('HMGET', KEYS[1], 'absexp', 'sldexp')
+        if v[1] == ARGV[1] and v[2] == ARGV[2] then
+          return redis.call('PEXPIRE', KEYS[1], ARGV[3])
+        end
+        return redis.call('EXISTS', KEYS[1])
+        """;
+
+    internal static async Task<bool> SlideAsync(IDatabase db, ValkeyKey key, long absolute, long sliding,
+        ValkeyValue rawAbsolute, ValkeyValue rawSliding, DateTimeOffset now, CancellationToken cancellationToken)
     {
-        var ttl = EntryExpiry.TimeLeft(absolute, sliding, now);
-        // False means the key expired just now: harmless, the next read is a miss.
-        return await db.KeyExpireAsync(key, ttl).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var ttl = EntryExpiry.TimeLeft(absolute, sliding, now) ?? TimeSpan.FromMilliseconds(1);
+        var milliseconds = (long)Math.Ceiling(ttl.TotalMilliseconds);
+
+        // 0 means the key expired just now: harmless, the next read is a miss.
+        var result = await db.ScriptEvaluateAsync(SlideScript, [key],
+                [rawAbsolute, rawSliding, milliseconds.ToString(CultureInfo.InvariantCulture)])
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+        return (long)result == 1;
     }
 
     private static long ReadTicks(ValkeyValue value)

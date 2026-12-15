@@ -3,6 +3,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
+using RF.CacheManager.Valkey.Internal;
 using Valkey.Glide;
 using Xunit;
 
@@ -118,6 +119,79 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
 
         var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
         Assert.True(ttl.TotalSeconds <= 6.01, $"sliding must not pass the absolute limit, was {ttl}");
+    }
+
+    /// <summary>What Get/Refresh read before sliding: the two expiry fields as stored.</summary>
+    private async Task<(ValkeyValue Absolute, ValkeyValue Sliding)> ReadExpiryFields(string key)
+    {
+        var db = await Db();
+        var values = await db.HashGetAsync(FullKey(key), [ValkeyEntryStore.AbsoluteField, ValkeyEntryStore.SlidingField]);
+        return (values[0], values[1]);
+    }
+
+    private async Task<bool> SlideWith(string key, ValkeyValue absolute, ValkeyValue sliding, TimeSpan window)
+    {
+        var db = await Db();
+        return await ValkeyEntryStore.SlideAsync(db, new ValkeyKey(FullKey(key)), EntryExpiry.None, window.Ticks,
+            absolute, sliding, DateTimeOffset.UtcNow, default);
+    }
+
+    [IntegrationFact]
+    public async Task Slide_AfterOverwriteWithNoExpiry_DoesNotGiveTheNewEntryTheOldWindow()
+    {
+        await Store.SetAsync("k", Bytes("old"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(1) });
+        var (absolute, sliding) = await ReadExpiryFields("k");
+
+        await Store.SetAsync("k", Bytes("new"), null); // another caller overwrites between the read and the slide
+
+        Assert.True(await SlideWith("k", absolute, sliding, TimeSpan.FromMinutes(1)));
+        var db = await Db();
+        Assert.Null(await db.KeyTimeToLiveAsync(FullKey("k")));
+        Assert.Equal("new", System.Text.Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
+    }
+
+    [IntegrationFact]
+    public async Task Slide_AfterOverwriteWithAnotherWindow_KeepsTheNewEntrysOwnTtl()
+    {
+        await Store.SetAsync("k", Bytes("old"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(5) });
+        var (absolute, sliding) = await ReadExpiryFields("k");
+
+        await Store.SetAsync("k", Bytes("new"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
+
+        Assert.True(await SlideWith("k", absolute, sliding, TimeSpan.FromSeconds(5)));
+        var db = await Db();
+        var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
+        Assert.True(ttl.TotalSeconds > 500, $"the new entry should keep its own window, was {ttl}");
+    }
+
+    [IntegrationFact]
+    public async Task Slide_OnUnchangedEntry_MovesTheTtlForward()
+    {
+        await Store.SetAsync("k", Bytes("x"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(10) });
+        var (absolute, sliding) = await ReadExpiryFields("k");
+        await Task.Delay(1500);
+
+        Assert.True(await SlideWith("k", absolute, sliding, TimeSpan.FromSeconds(10)));
+        var db = await Db();
+        var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
+        Assert.True(ttl.TotalSeconds > 9.0, $"expected the TTL to be moved forward, was {ttl}");
+    }
+
+    [IntegrationFact]
+    public async Task Slide_WhenTheKeyIsGone_ReturnsFalse_AndCreatesNothing()
+    {
+        await Store.SetAsync("k", Bytes("x"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(1) });
+        var (absolute, sliding) = await ReadExpiryFields("k");
+        await Store.RemoveAsync("k");
+
+        Assert.False(await SlideWith("k", absolute, sliding, TimeSpan.FromMinutes(1)));
+        var db = await Db();
+        Assert.False(await db.KeyExistsAsync(FullKey("k")));
     }
 
     [IntegrationFact]
