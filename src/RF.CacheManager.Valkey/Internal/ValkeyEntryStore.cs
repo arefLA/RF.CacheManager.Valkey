@@ -126,7 +126,7 @@ internal sealed class ValkeyEntryStore(
     /// Sets the new expiry only if the entry still has the expiry fields that were read (compared as text, because
     /// ticks are too big for Lua numbers). If another caller replaced the entry in between, the new entry keeps its own expiry.
     /// Returns 1 when the key exists (expiry set, or left alone because the entry changed), 0 when it is gone.
-    /// Sent as text on every call: the database handle cannot send a script by its hash.
+    /// The script text is passed on every call; Glide may send it to the server by its hash (the server was seen receiving EVALSHA).
     /// </summary>
     private const string SlideScript =
         """
@@ -179,6 +179,8 @@ internal sealed class ValkeyEntryStore(
            // Glide 1.2.0 words an ACL refusal as "PermissionDenied: User x has no permissions to run the 'evalsha' command".
            (exception.Message.Contains("NOPERM", StringComparison.OrdinalIgnoreCase) ||
             exception.Message.Contains("PermissionDenied", StringComparison.OrdinalIgnoreCase) ||
+            // A command inside the script (HMGET, PEXPIRE, EXISTS) refused by the user's ACL.
+            exception.Message.Contains("ACL failure in script", StringComparison.OrdinalIgnoreCase) ||
             exception.Message.Contains("unknown command", StringComparison.OrdinalIgnoreCase));
 
     private static long ReadTicks(ValkeyValue value)

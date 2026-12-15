@@ -63,6 +63,7 @@ If you limit what the Valkey user may run (ACL), allow these:
 | `DEL` | `RemoveAsync` |
 | `PEXPIRE` | Moving a sliding expiry (fallback, see above) |
 | `EVAL` / `EVALSHA` | Moving a sliding expiry safely. Recommended; the package works without it |
+| `HMGET`, `EXISTS`, `PEXPIRE` | Run inside that script. The server checks them against the user's permissions too, so allow all three together with `EVAL` |
 
 ## Connection
 
