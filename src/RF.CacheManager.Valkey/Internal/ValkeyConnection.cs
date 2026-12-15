@@ -6,7 +6,7 @@ using Valkey.Glide;
 namespace RF.CacheManager.Valkey.Internal;
 
 /// <summary>One shared Glide client. Connects on first use; a failed connect is retried on the next call.</summary>
-internal sealed class ValkeyConnection(ConfigurationOptions configuration) : IAsyncDisposable
+internal sealed class ValkeyConnection(ConfigurationOptions configuration) : IAsyncDisposable, IDisposable
 {
     private readonly object _lock = new();
     private Task<ConnectionMultiplexer>? _connect;
@@ -30,17 +30,24 @@ internal sealed class ValkeyConnection(ConfigurationOptions configuration) : IAs
         return multiplexer.GetDatabase();
     }
 
+    /// <summary>Sync disposal, so <c>using var provider</c> works. Glide has a sync Dispose, so nothing blocks on async code.</summary>
+    public void Dispose() => TakeConnection()?.Dispose();
+
     public async ValueTask DisposeAsync()
     {
-        Task<ConnectionMultiplexer>? connect;
+        var multiplexer = TakeConnection();
+        if (multiplexer is not null)
+            await multiplexer.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>Marks this connection disposed (once) and returns the client to close, if one was connected.</summary>
+    private ConnectionMultiplexer? TakeConnection()
+    {
         lock (_lock)
         {
-            if (_disposed) return;
+            if (_disposed) return null;
             _disposed = true;
-            connect = _connect;
+            return _connect is { IsCompletedSuccessfully: true } ? _connect.Result : null;
         }
-
-        if (connect is { IsCompletedSuccessfully: true })
-            await connect.Result.DisposeAsync().ConfigureAwait(false);
     }
 }
