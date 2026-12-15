@@ -57,7 +57,7 @@ public static class Setup
             ValidateCustomImplementation(options.CustomImplementation);
 
         services.AddSingleton(options);
-        // Created by the container, so it is disposed (asynchronously) on shutdown.
+        // Created by the container, so it is disposed on shutdown (sync or async, matching how the provider is disposed).
         services.AddSingleton(_ => new ValkeyConnection(configuration));
         services.AddSingleton<IValkeyEntryStore>(provider =>
             new ValkeyEntryStore(provider.GetRequiredService<ValkeyConnection>(), options.InstanceName));

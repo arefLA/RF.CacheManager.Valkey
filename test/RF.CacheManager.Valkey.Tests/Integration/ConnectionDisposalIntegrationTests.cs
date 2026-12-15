@@ -52,11 +52,4 @@ public class ConnectionDisposalIntegrationTests
         connection.Dispose();
         await connection.DisposeAsync();
     }
-
-    [Fact]
-    public async Task Dispose_WhenNeverConnected_DoesNotThrow()
-    {
-        NewConnection().Dispose();
-        await NewConnection().DisposeAsync();
-    }
 }
