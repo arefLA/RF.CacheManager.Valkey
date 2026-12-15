@@ -1,0 +1,96 @@
+# RF.CacheManager.Valkey
+
+A typed Valkey cache for .NET, built on the official [`Valkey.Glide`](https://github.com/valkey-io/valkey-glide-csharp) client. It is the Valkey sibling of [CacheManager.Redis](https://github.com/arefLA/CacheManager.Redis).
+
+> Work in progress. Nothing is released yet.
+
+- Targets `net8.0` and `net10.0`.
+- **Async only.** Glide has no synchronous API, so there is no `Get`, `Set`, `Remove` without `Async`.
+- Values are stored as JSON (`System.Text.Json`).
+- Tested against Valkey 8. Alpine (musl) Linux is not supported: the Glide package ships no native library for it.
+
+## Setup
+
+```csharp
+builder.Services.AddValkeyCacheManager("localhost:6379", options =>
+{
+    options.InstanceName = "myapp:";                       // prefix for every key
+    options.DefaultCacheOptions = new DistributedCacheEntryOptions
+    {
+        SlidingExpiration = TimeSpan.FromMinutes(20)
+    };
+});
+```
+
+Then inject `IValkeyCacheManager<T>`:
+
+```csharp
+public class UserService(IValkeyCacheManager<User> cache)
+{
+    public Task<User> GetAsync(int id, CancellationToken ct) =>
+        cache.GetOrSetAsync($"user:{id}", token => LoadUserAsync(id, token), cancellationToken: ct);
+}
+```
+
+| Method | Does |
+|---|---|
+| `GetAsync(key)` | The value, or `null` on a miss or a blank key |
+| `GetOrSetAsync(key, factory, options?)` | Returns the cached value, or calls `factory` and stores the result. A `null` result is not stored |
+| `SetAsync(key, value[, options])` | Stores a value. Without `options`, `DefaultCacheOptions` apply |
+| `RefreshAsync(key)` / `TryRefreshAsync(key)` | Moves the sliding expiry forward. `TryRefreshAsync` returns `false` for a blank or missing key |
+| `RemoveAsync(key)` / `TryRemoveAsync(key)` | Removes the entry. `TryRemoveAsync` returns `false` for a blank key |
+
+A `null` value makes `SetAsync` throw `ArgumentNullException`. Invalid expiry options (for example an absolute time in the past) make `SetAsync` throw `ArgumentOutOfRangeException`; `GetOrSetAsync` throws it on a miss before it calls `factory`.
+
+A blank key makes `GetAsync` return `null` and the `Try...` methods return `false`. The other methods throw `ArgumentException`.
+
+## Expiry
+
+Entries use `DistributedCacheEntryOptions`: `AbsoluteExpiration`, `AbsoluteExpirationRelativeToNow`, `SlidingExpiration`. A sliding window is cut short by the absolute limit. Valkey removes the entry itself when time is up.
+
+Absolute limits that are combined with a sliding window are checked with the clock of your app server, so keep server clocks in sync.
+
+## Connection
+
+The connection string is read by Valkey.Glide, which supports only some StackExchange.Redis keywords. A StackExchange.Redis string will often fail: for example `abortConnect` is rejected. An unsupported keyword makes `AddValkeyCacheManager` throw an `ArgumentException` that names it.
+
+Keywords accepted by Glide 1.2.0 in our checks: `ssl`, `user`, `password`, `defaultDatabase`, `connectTimeout`, `responseTimeout`, `readFrom`, `protocol`, `name`. For anything else, pass Glide's own options:
+
+```csharp
+var configuration = ConfigurationOptions.Parse("localhost:6379");
+builder.Services.AddValkeyCacheManager(configuration);
+```
+
+One shared client is created on first use and closed when the app stops.
+
+## Corrupt data
+
+If a stored value cannot be read, it counts as a miss (`GetOrSetAsync` will store a fresh value), but it is not hidden:
+
+- a warning is written to `ILogger<ValkeyCacheManager<T>>` (if logging is set up). It names the key and where the error is, never the data.
+- `options.OnDeserializationError = (key, exception) => ...` is called. The exception message can quote part of the data.
+
+## Custom implementation and decorators
+
+`ValkeyCacheManager<T>` is public and sealed, so you can wrap it:
+
+```csharp
+public sealed class LoggingCache<T>(ValkeyCacheManager<T> inner, ILogger<LoggingCache<T>> log)
+    : IValkeyCacheManager<T> where T : class
+{
+    // forward every member to inner, adding what you need
+}
+
+builder.Services.AddValkeyCacheManager("localhost:6379",
+    o => o.CustomImplementation = typeof(LoggingCache<>));
+```
+
+`CustomImplementation` must be an open generic class with one type parameter that implements `IValkeyCacheManager<T>` for that same `T`. Anything else makes `AddValkeyCacheManager` throw an `ArgumentException`. For a manager for one type only, register it yourself after the call:
+
+```csharp
+builder.Services.AddScoped<IValkeyCacheManager<User>, UserCache>();
+```
+
+## Subclasses
+
+A value is stored as its declared type. To cache a subclass, add `[JsonDerivedType(typeof(Sub), "sub")]` to the base class. `GetOrSetAsync` throws if the subclass would lose data. Set `ThrowOnSubclassDataLoss = true` to get the same check on `SetAsync`.
