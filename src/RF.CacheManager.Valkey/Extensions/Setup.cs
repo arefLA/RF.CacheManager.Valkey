@@ -1,6 +1,7 @@
 using System;
 using System.Linq;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using RF.CacheManager.Valkey.Interfaces;
 using RF.CacheManager.Valkey.Internal;
 using RF.CacheManager.Valkey.Services;
@@ -60,7 +61,8 @@ public static class Setup
         // Created by the container, so it is disposed on shutdown (sync or async, matching how the provider is disposed).
         services.AddSingleton(_ => new ValkeyConnection(configuration));
         services.AddSingleton<IValkeyEntryStore>(provider =>
-            new ValkeyEntryStore(provider.GetRequiredService<ValkeyConnection>(), options.InstanceName));
+            new ValkeyEntryStore(provider.GetRequiredService<ValkeyConnection>(), options.InstanceName,
+                provider.GetService<ILogger<ValkeyEntryStore>>()));
 
         // The default is always registered as itself, so a decorator can take it in its constructor.
         services.AddScoped(typeof(ValkeyCacheManager<>));
