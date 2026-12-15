@@ -4,6 +4,8 @@ using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
 using RF.CacheManager.Valkey.Internal;
+using RF.CacheManager.Valkey.Tests.Fakers;
+using Microsoft.Extensions.Logging;
 using Valkey.Glide;
 using Xunit;
 
@@ -132,7 +134,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     private async Task<bool> SlideWith(string key, ValkeyValue absolute, ValkeyValue sliding, TimeSpan window)
     {
         var db = await Db();
-        return await ValkeyEntryStore.SlideAsync(db, new ValkeyKey(FullKey(key)), EntryExpiry.None, window.Ticks,
+        return await Store.SlideAsync(db, new ValkeyKey(FullKey(key)), EntryExpiry.None, window.Ticks,
             absolute, sliding, DateTimeOffset.UtcNow, default);
     }
 
@@ -192,6 +194,88 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
         Assert.False(await SlideWith("k", absolute, sliding, TimeSpan.FromMinutes(1)));
         var db = await Db();
         Assert.False(await db.KeyExistsAsync(FullKey("k")));
+    }
+
+    /// <summary>Runs a test body with a store whose user may not run scripts (ACL <c>-@scripting</c>).</summary>
+    private async Task WithScriptlessStore(Func<ValkeyEntryStore, CapturingLogger<ValkeyEntryStore>, Task> body)
+    {
+        var user = $"noscript{Guid.NewGuid():N}";
+        var db = await Db();
+        await db.ExecuteAsync("ACL", "SETUSER", user, "on", ">pw", "~*", "+@all", "-@scripting");
+        await using var connection = new ValkeyConnection(
+            ConfigurationOptions.Parse($"{IntegrationFactAttribute.Url},user={user},password=pw"));
+        var logger = new CapturingLogger<ValkeyEntryStore>();
+        try
+        {
+            await body(new ValkeyEntryStore(connection, Prefix, logger), logger);
+        }
+        finally
+        {
+            await db.ExecuteAsync("ACL", "DELUSER", user);
+        }
+    }
+
+    [IntegrationFact]
+    public async Task Get_WhenScriptsAreBlocked_StillReturnsTheValue_AndSlidesWithAPlainExpire()
+    {
+        await Store.SetAsync("k", Bytes("hello"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(10) });
+        await Task.Delay(1500);
+
+        await WithScriptlessStore(async (store, _) =>
+        {
+            Assert.Equal("hello", Encoding.UTF8.GetString((await store.GetAsync("k"))!));
+        });
+
+        var db = await Db();
+        var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
+        Assert.True(ttl.TotalSeconds > 9.0, $"the fallback should move the TTL forward, was {ttl}");
+    }
+
+    [IntegrationFact]
+    public async Task Refresh_WhenScriptsAreBlocked_ReturnsTrue_AndSlides()
+    {
+        await Store.SetAsync("k", Bytes("x"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(10) });
+        await Task.Delay(1500);
+
+        await WithScriptlessStore(async (store, _) => Assert.True(await store.RefreshAsync("k")));
+
+        var db = await Db();
+        var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
+        Assert.True(ttl.TotalSeconds > 9.0, $"the fallback should move the TTL forward, was {ttl}");
+    }
+
+    [IntegrationFact]
+    public async Task WhenScriptsAreBlocked_WarnsOnce_AndKeepsWorkingOnLaterReads()
+    {
+        await Store.SetAsync("k", Bytes("x"),
+            new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(10) });
+
+        await WithScriptlessStore(async (store, logger) =>
+        {
+            for (var i = 0; i < 3; i++)
+                Assert.NotNull(await store.GetAsync("k"));
+            Assert.True(await store.RefreshAsync("k"));
+
+            var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToList();
+            Assert.Single(warnings);
+            Assert.DoesNotContain(FullKey("k"), warnings[0].Message);
+        });
+    }
+
+    [Fact]
+    public void IsScriptingBlocked_OnlyForRefusedScripts_NotForTimeoutsOrLostConnections()
+    {
+        Assert.True(ValkeyEntryStore.IsScriptingBlocked(
+            new Exception("NOPERM User x has no permissions to run the 'eval' command")));
+        Assert.True(ValkeyEntryStore.IsScriptingBlocked(new Exception(
+            "An error was signalled by the server: - PermissionDenied: User x has no permissions to run the 'evalsha' command")));
+        Assert.True(ValkeyEntryStore.IsScriptingBlocked(new Exception("ERR unknown command 'EVAL'")));
+
+        Assert.False(ValkeyEntryStore.IsScriptingBlocked(new TimeoutException("NOPERM")));
+        Assert.False(ValkeyEntryStore.IsScriptingBlocked(new OperationCanceledException()));
+        Assert.False(ValkeyEntryStore.IsScriptingBlocked(new Exception("connection reset by peer")));
     }
 
     [IntegrationFact]

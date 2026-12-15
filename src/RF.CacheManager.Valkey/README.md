@@ -48,7 +48,21 @@ A blank key makes `GetAsync` return `null` and the `Try...` methods return `fals
 
 Entries use `DistributedCacheEntryOptions`: `AbsoluteExpiration`, `AbsoluteExpirationRelativeToNow`, `SlidingExpiration`. A sliding window is cut short by the absolute limit. Valkey removes the entry itself when time is up.
 
+Sliding expiry works best when the server allows Lua scripts (`EVAL`). Each sliding read then runs a small script that moves the expiry only if the entry was not replaced in the meantime. If the server or user does not allow scripts, the package logs one warning and uses a plain `PEXPIRE` instead. In that case an overwrite that happens during a read can keep the old entry's expiry. Once the fallback starts, it stays until the app restarts, even if scripts are allowed later.
+
 Absolute limits that are combined with a sliding window are checked with the clock of your app server, so keep server clocks in sync.
+
+## Valkey commands used
+
+If you limit what the Valkey user may run (ACL), allow these:
+
+| Command | Used for |
+|---|---|
+| `HMGET` | Reading an entry |
+| `HSET`, `DEL`, `PEXPIRE`, `MULTI`, `EXEC` | Writing an entry (replaced in one step) |
+| `DEL` | `RemoveAsync` |
+| `PEXPIRE` | Moving a sliding expiry (fallback, see above) |
+| `EVAL` / `EVALSHA` | Moving a sliding expiry safely. Recommended; the package works without it |
 
 ## Connection
 
