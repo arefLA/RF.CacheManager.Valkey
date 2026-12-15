@@ -23,11 +23,18 @@ public class ConnectionDisposalIntegrationTests
         var provider = new ServiceCollection()
             .AddValkeyCacheManager(Url, o => o.InstanceName = $"test:{Guid.NewGuid():N}:")
             .BuildServiceProvider();
-        var cache = provider.GetRequiredService<IValkeyCacheManager<Person>>();
-        await cache.SetAsync("k", new Person { Id = 1 });
-        await cache.RemoveAsync("k"); // leave no key behind on the shared server
-
-        var exception = Record.Exception(provider.Dispose);
+        Exception? exception;
+        try
+        {
+            var cache = provider.GetRequiredService<IValkeyCacheManager<Person>>();
+            await cache.SetAsync("k", new Person { Id = 1 });
+            await cache.RemoveAsync("k"); // leave no key behind on the shared server
+        }
+        finally
+        {
+            // Always close the client, even when the use above fails.
+            exception = Record.Exception(provider.Dispose);
+        }
 
         Assert.Null(exception);
     }
@@ -45,7 +52,7 @@ public class ConnectionDisposalIntegrationTests
     }
 
     [IntegrationFact]
-    public async Task DisposeTwice_InAnyOrder_DoesNotThrow()
+    public async Task DisposeTwice_SyncFirst_DoesNotThrow()
     {
         var connection = NewConnection();
         await connection.GetDatabaseAsync(default);
@@ -55,6 +62,22 @@ public class ConnectionDisposalIntegrationTests
             connection.Dispose();
             connection.Dispose();
             await connection.DisposeAsync();
+        });
+
+        Assert.Null(exception);
+    }
+
+    [IntegrationFact]
+    public async Task DisposeTwice_AsyncFirst_DoesNotThrow()
+    {
+        var connection = NewConnection();
+        await connection.GetDatabaseAsync(default);
+
+        var exception = await Record.ExceptionAsync(async () =>
+        {
+            await connection.DisposeAsync();
+            await connection.DisposeAsync();
+            connection.Dispose();
         });
 
         Assert.Null(exception);
