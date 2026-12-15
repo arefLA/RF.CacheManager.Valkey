@@ -3,9 +3,9 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
+using Microsoft.Extensions.Logging;
 using RF.CacheManager.Valkey.Internal;
 using RF.CacheManager.Valkey.Tests.Fakers;
-using Microsoft.Extensions.Logging;
 using Valkey.Glide;
 using Xunit;
 
@@ -272,6 +272,8 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
         Assert.True(ValkeyEntryStore.IsScriptingBlocked(new Exception(
             "An error was signalled by the server: - PermissionDenied: User x has no permissions to run the 'evalsha' command")));
         Assert.True(ValkeyEntryStore.IsScriptingBlocked(new Exception("ERR unknown command 'EVAL'")));
+        Assert.True(ValkeyEntryStore.IsScriptingBlocked(new Exception(
+            "ACL failure in script: User x has no permissions to run the 'exists' command")));
 
         Assert.False(ValkeyEntryStore.IsScriptingBlocked(new TimeoutException("NOPERM")));
         Assert.False(ValkeyEntryStore.IsScriptingBlocked(new OperationCanceledException()));

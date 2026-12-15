@@ -58,15 +58,32 @@ public class ScriptFallbackTests
     {
         var fake = FakeDatabase.Create(out var db);
         fake.ScriptError = Refused;
+        var gate = new TaskCompletionSource();
+        fake.ScriptGate = gate.Task;
         var logger = new CapturingLogger<ValkeyEntryStore>();
         var store = NewStore(logger);
 
-        await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => Slide(store, db)));
+        // All 20 reads are inside the script call before any of them fails.
+        var reads = Enumerable.Range(0, 20).Select(_ => Slide(store, db)).ToList();
+        Assert.Equal(20, fake.ScriptCalls);
+        gate.SetResult();
+        await Task.WhenAll(reads);
         await Slide(store, db);
 
         var warnings = logger.Entries.Where(e => e.Level == LogLevel.Warning).ToList();
         Assert.Single(warnings);
         Assert.Contains("EVAL", warnings[0].Message);
+    }
+
+    [Fact]
+    public async Task Slide_WhenACommandInsideTheScriptIsRefused_UsesThePlainExpire()
+    {
+        var fake = FakeDatabase.Create(out var db);
+        fake.ScriptError = new Exception(
+            "ACL failure in script: User x has no permissions to run the 'exists' command");
+
+        Assert.True(await Slide(NewStore(new CapturingLogger<ValkeyEntryStore>()), db));
+        Assert.Equal(1, fake.ExpireCalls);
     }
 
     [Fact]

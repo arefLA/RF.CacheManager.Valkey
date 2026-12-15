@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Threading;
 using System.Threading.Tasks;
 using Valkey.Glide;
 
@@ -11,8 +12,14 @@ namespace RF.CacheManager.Valkey.Tests.Fakers;
 /// </summary>
 public class FakeDatabase : DispatchProxy
 {
-    public int ScriptCalls { get; private set; }
-    public int ExpireCalls { get; private set; }
+    private int _scriptCalls;
+    private int _expireCalls;
+
+    public int ScriptCalls => Volatile.Read(ref _scriptCalls);
+    public int ExpireCalls => Volatile.Read(ref _expireCalls);
+
+    /// <summary>When set, the script call waits for this task before it fails, so tests can keep calls in flight together.</summary>
+    public Task? ScriptGate { get; set; }
 
     /// <summary>What the script call throws. Null means the test did not expect a script call.</summary>
     public Exception? ScriptError { get; set; }
@@ -31,14 +38,22 @@ public class FakeDatabase : DispatchProxy
         switch (targetMethod!.Name)
         {
             case nameof(IDatabaseAsync.ScriptEvaluateAsync):
-                ScriptCalls++;
-                return Task.FromException<ValkeyResult>(
-                    ScriptError ?? new InvalidOperationException("The test did not expect a script call."));
+                Interlocked.Increment(ref _scriptCalls);
+                var error = ScriptError ?? new InvalidOperationException("The test did not expect a script call.");
+                return ScriptGate is null
+                    ? Task.FromException<ValkeyResult>(error)
+                    : FailAfter(ScriptGate, error);
             case nameof(IDatabaseAsync.KeyExpireAsync):
-                ExpireCalls++;
+                Interlocked.Increment(ref _expireCalls);
                 return Task.FromResult(ExpireResult);
             default:
                 throw new NotSupportedException($"FakeDatabase does not answer {targetMethod.Name}.");
         }
+    }
+
+    private static async Task<ValkeyResult> FailAfter(Task gate, Exception error)
+    {
+        await gate.ConfigureAwait(false);
+        throw error;
     }
 }
