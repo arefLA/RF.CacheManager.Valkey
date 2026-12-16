@@ -146,11 +146,15 @@ public sealed class ValkeyCacheManager<TEntity>(
 
     private JsonTypeInfo GetEntityTypeInfo()
     {
-        // options.GetTypeInfo is cached per options instance, so this costs no reflection after the first call.
-        // MakeReadOnly fills in the default resolver for unused options, as the serializer does on first use.
+        // The type-info lookup needs read-only options. Once the serializer has locked the app's options they are used
+        // directly (the lookup is cached on them). While they are still open, look up on a throwaway copy so the library
+        // never locks the app's options, and so a converter added later is seen by the next check.
         var serializerOptions = SerializerOptions;
-        serializerOptions.MakeReadOnly(populateMissingResolver: true);
-        return serializerOptions.GetTypeInfo(typeof(TEntity));
+        if (serializerOptions.IsReadOnly) return serializerOptions.GetTypeInfo(typeof(TEntity));
+
+        var copy = new JsonSerializerOptions(serializerOptions);
+        copy.MakeReadOnly(populateMissingResolver: true);
+        return copy.GetTypeInfo(typeof(TEntity));
     }
 
     // Only a [JsonDerivedType] with a name stores the type, which is needed to read the value back as that type.

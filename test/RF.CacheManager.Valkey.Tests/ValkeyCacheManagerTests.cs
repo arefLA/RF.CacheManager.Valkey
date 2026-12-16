@@ -344,4 +344,101 @@ public class ValkeyCacheManagerTests
 
         Assert.Contains("\"name\"", Encoding.UTF8.GetString(_store.Entries["k"]));
     }
+
+    [Fact]
+    public async Task DataLossCheck_DoesNotLockTheAppsSerializerOptions()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        _options.ThrowOnSubclassDataLoss = true;
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.SetAsync("k", new Dog()));
+
+        Assert.False(serializerOptions.IsReadOnly);
+        serializerOptions.Converters.Add(new AnimalNameConverter()); // would throw if the library had locked the options
+    }
+
+    [Fact]
+    public async Task DataLossCheck_SeesAConverterAddedAfterTheFirstCheck()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        _options.ThrowOnSubclassDataLoss = true;
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.SetAsync("k", new Dog()));
+
+        // A converter writes the whole value itself, so there is no member-by-member loss to check for.
+        serializerOptions.Converters.Add(new AnimalNameConverter());
+
+        await cache.SetAsync("k", new Dog { Name = "Rex" });
+        Assert.Equal("\"Rex\"", Encoding.UTF8.GetString(_store.Entries["k"]));
+    }
+
+    [Fact]
+    public async Task DataLossCheck_WorksOnOptionsTheSerializerAlreadyLocked()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        _options.ThrowOnSubclassDataLoss = true;
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+        await cache.SetAsync("k", new Animal { Name = "Tom" }); // the serializer locks the options here
+
+        Assert.True(serializerOptions.IsReadOnly);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.SetAsync("k", new Dog()));
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_DoesNotLockTheAppsSerializerOptions()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => cache.GetOrSetAsync("k", _ => Task.FromResult(new Dog()))); // Dog has no type name on Animal
+
+        Assert.False(serializerOptions.IsReadOnly);
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_UsesTheAppsResolver()
+    {
+        // Member lists Employee with a type name through its attribute. An app resolver that drops it must be honoured by the check.
+        var serializerOptions = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver
+            {
+                Modifiers = { typeInfo => { if (typeInfo.Type == typeof(Member)) typeInfo.PolymorphismOptions = null; } }
+            }
+        };
+        _options.SerializerOptions = serializerOptions;
+        var cache = new ValkeyCacheManager<Member>(_store, _options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => cache.GetOrSetAsync("k", _ => Task.FromResult(new Employee { Id = 2 })));
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassWithTypeName_PassesTheCheckWithoutLockingTheOptions()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        var cache = new ValkeyCacheManager<Member>(_store, _options);
+
+        // The check passes and the serializer then locks the options, as it always did.
+        var result = await cache.GetOrSetAsync("k", _ => Task.FromResult(new Employee { Id = 2 }));
+
+        Assert.Equal(2, result.Id);
+        Assert.Contains("employee", Encoding.UTF8.GetString(_store.Entries["k"]));
+    }
+
+    private sealed class AnimalNameConverter : System.Text.Json.Serialization.JsonConverter<Animal>
+    {
+        public override Animal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+            => new() { Name = reader.GetString() ?? "" };
+
+        public override void Write(Utf8JsonWriter writer, Animal value, JsonSerializerOptions options)
+            => writer.WriteStringValue(value.Name);
+    }
 }

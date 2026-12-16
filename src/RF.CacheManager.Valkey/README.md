@@ -6,7 +6,7 @@ A typed Valkey cache for .NET, built on the official [`Valkey.Glide`](https://gi
 
 - Targets `net8.0` and `net10.0`.
 - **Async only.** Glide has no synchronous API, so there is no `Get`, `Set`, `Remove` without `Async`.
-- Values are stored as JSON (`System.Text.Json`).
+- Values are stored as JSON (`System.Text.Json`). To change how, set `options.SerializerOptions`. `System.Text.Json` locks those options the first time they are used, so set everything (converters, naming policy) before the first cache call.
 - Tested against Valkey 8. Alpine (musl) Linux is not supported: the Glide package ships no native library for it.
 
 ## Setup
