@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using RF.CacheManager.Valkey.Extensions;
@@ -162,5 +164,120 @@ public class SetupTests
 
         using var scope = provider.CreateScope();
         Assert.NotNull(scope.ServiceProvider.GetRequiredService<IValkeyCacheManager<Person>>());
+    }
+
+    [Fact]
+    public async Task Manager_CanBeInjectedIntoASingleton_WithScopeValidation()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+        services.AddSingleton<IValkeyEntryStore>(new FakeEntryStore());
+        services.AddSingleton<PersonCacheHolder>();
+        await using var provider = services.BuildServiceProvider(
+            new ServiceProviderOptions { ValidateScopes = true, ValidateOnBuild = true });
+
+        Assert.NotNull(provider.GetRequiredService<PersonCacheHolder>().Cache);
+    }
+
+    [Fact]
+    public async Task Manager_WithCustomImplementation_StillResolvesInsideAScope_AndCanTakeScopedServices()
+    {
+        var services = new ServiceCollection()
+            .AddValkeyCacheManager(Connection, o => o.CustomImplementation = typeof(ScopedNeedingCache<>));
+        services.AddSingleton<IValkeyEntryStore>(new FakeEntryStore());
+        services.AddScoped<ScopedDependency>();
+        await using var provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = true });
+
+        using var scope = provider.CreateScope();
+
+        Assert.IsType<ScopedNeedingCache<Person>>(scope.ServiceProvider.GetRequiredService<IValkeyCacheManager<Person>>());
+    }
+
+    [Fact]
+    public void AddValkeyCacheManager_CalledTwice_Throws()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+
+        var exception = Assert.Throws<InvalidOperationException>(() => services.AddValkeyCacheManager(Connection));
+        Assert.Contains("one call", exception.Message);
+        Assert.Throws<InvalidOperationException>(
+            () => services.AddValkeyCacheManager(ConfigurationOptions.Parse(Connection)));
+    }
+
+    [Fact]
+    public void AddValkeyCacheManager_CalledTwice_LeavesTheFirstRegistrationsUntouched()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+        var count = services.Count;
+
+        Assert.Throws<InvalidOperationException>(() => services.AddValkeyCacheManager(Connection));
+
+        Assert.Equal(count, services.Count);
+    }
+
+    [Fact]
+    public void Manager_Registrations_AreTransient()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+
+        Assert.Equal(ServiceLifetime.Transient, services.Single(d => d.ServiceType == typeof(IValkeyCacheManager<>)).Lifetime);
+        Assert.Equal(ServiceLifetime.Transient, services.Single(d => d.ServiceType == typeof(ValkeyCacheManager<>)).Lifetime);
+    }
+
+    [Fact]
+    public void Manager_CustomImplementation_IsTransient()
+    {
+        var services = new ServiceCollection()
+            .AddValkeyCacheManager(Connection, o => o.CustomImplementation = typeof(FakeCustomCacheManager<>));
+
+        Assert.Equal(ServiceLifetime.Transient, services.Single(d => d.ServiceType == typeof(IValkeyCacheManager<>)).Lifetime);
+    }
+
+    [Fact]
+    public async Task Manager_StoreAndOptions_AreStillShared()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+        await using var provider = services.BuildServiceProvider();
+
+        using var first = provider.CreateScope();
+        using var second = provider.CreateScope();
+
+        Assert.Same(first.ServiceProvider.GetRequiredService<IValkeyEntryStore>(),
+            second.ServiceProvider.GetRequiredService<IValkeyEntryStore>());
+        Assert.Same(first.ServiceProvider.GetRequiredService<ValkeyCacheManagerOptions>(),
+            second.ServiceProvider.GetRequiredService<ValkeyCacheManagerOptions>());
+    }
+
+    [Fact]
+    public void AddValkeyCacheManager_CalledTwice_WithDifferentOptions_Throws()
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager(Connection);
+
+        Assert.Throws<InvalidOperationException>(() =>
+            services.AddValkeyCacheManager(Connection, o => o.InstanceName = "other:"));
+    }
+
+    private sealed class PersonCacheHolder(IValkeyCacheManager<Person> cache)
+    {
+        public IValkeyCacheManager<Person> Cache { get; } = cache;
+    }
+
+    private sealed class ScopedDependency;
+
+    private sealed class ScopedNeedingCache<T>(ValkeyCacheManager<T> inner, ScopedDependency dependency)
+        : IValkeyCacheManager<T> where T : class
+    {
+        public ScopedDependency Dependency { get; } = dependency;
+        public Task<T?> GetAsync(string key, CancellationToken cancellationToken = default) => inner.GetAsync(key, cancellationToken);
+        public Task<TResult> GetOrSetAsync<TResult>(string key, Func<CancellationToken, Task<TResult>> factory,
+            Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions? options = null,
+            CancellationToken cancellationToken = default) where TResult : T?
+            => inner.GetOrSetAsync(key, factory, options, cancellationToken);
+        public Task SetAsync(string key, T entity, CancellationToken cancellationToken = default) => inner.SetAsync(key, entity, cancellationToken);
+        public Task SetAsync(string key, T entity, Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions options,
+            CancellationToken cancellationToken = default) => inner.SetAsync(key, entity, options, cancellationToken);
+        public Task RefreshAsync(string key, CancellationToken cancellationToken = default) => inner.RefreshAsync(key, cancellationToken);
+        public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default) => inner.TryRefreshAsync(key, cancellationToken);
+        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) => inner.RemoveAsync(key, cancellationToken);
+        public Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default) => inner.TryRemoveAsync(key, cancellationToken);
     }
 }

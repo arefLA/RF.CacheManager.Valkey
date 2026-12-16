@@ -109,6 +109,8 @@ builder.Services.AddValkeyCacheManager("localhost:6379",
 builder.Services.AddScoped<IValkeyCacheManager<User>, UserCache>();
 ```
 
+`IValkeyCacheManager<T>` is registered as **Transient** (CacheManager.Redis registers it as Scoped), so you can inject it into singletons and background services. Call `AddValkeyCacheManager` once: a second call throws `InvalidOperationException`.
+
 ## Subclasses
 
 A value is stored as its declared type. To cache a subclass, add `[JsonDerivedType(typeof(Sub), "sub")]` to the base class. `GetOrSetAsync` throws if the subclass would lose data. Set `ThrowOnSubclassDataLoss = true` to get the same check on `SetAsync`.
