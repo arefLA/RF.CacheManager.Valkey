@@ -16,7 +16,7 @@ public class UserService(IValkeyCacheManager<User> cache)
 }
 ```
 
-Async only (Glide has no sync API), `net8.0` and `net10.0`. See [the package README](src/RF.CacheManager.Valkey/README.md) for expiry, connection strings, corrupt-data reporting and custom implementations.
+Async only (Glide has no sync API), `net8.0` and `net10.0`. Entries can also carry tags, and one call removes every entry with a tag (`IValkeyTagCache<T>`). See [the package README](src/RF.CacheManager.Valkey/README.md) for expiry, tag eviction, connection strings, corrupt-data reporting and custom implementations.
 
 ## Running the tests
 

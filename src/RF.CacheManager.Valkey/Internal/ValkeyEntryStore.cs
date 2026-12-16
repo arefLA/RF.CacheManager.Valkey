@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -12,7 +13,7 @@ namespace RF.CacheManager.Valkey.Internal;
 
 /// <summary>
 /// Stores each entry as one Valkey hash: <c>data</c>, <c>absexp</c>, <c>sldexp</c> (Microsoft's field names) and
-/// <c>tags</c> (empty here; filled by tag eviction). The real key expiry is always the time left.
+/// <c>tags</c> (a JSON array of the entry's tags, empty when it has none). The real key expiry is always the time left.
 /// </summary>
 internal sealed class ValkeyEntryStore(
     ValkeyConnection connection, string? instanceName, ILogger<ValkeyEntryStore>? logger = null,
@@ -26,7 +27,17 @@ internal sealed class ValkeyEntryStore(
     private static readonly ValkeyValue[] ReadFields = [DataField, AbsoluteField, SlidingField];
     private static readonly ValkeyValue[] ExpiryFields = [AbsoluteField, SlidingField];
 
+    private const int EvictPageSize = 500;
+
+    // Tag lists get an expiry like any key. An entry with no absolute limit can live forever (sliding reads keep it alive),
+    // so its list gets a time too far away to matter. One rule then covers every case.
+    private static readonly TimeSpan PermanentListTtl = TimeSpan.FromDays(365 * 50);
+
     private readonly string _prefix = instanceName ?? string.Empty;
+
+    // Test hooks: run after the names are added (step 1) and after the entry is written (step 2) of a tagged write.
+    internal Func<Task>? AfterNamesAdded { get; set; }
+    internal Func<Task>? AfterEntryWritten { get; set; }
 
     // 1 once the server has refused scripts. Stays set until the app restarts.
     private int _scriptsBlocked;
@@ -36,6 +47,7 @@ internal sealed class ValkeyEntryStore(
     public async Task<byte[]?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        if (TagKeys.IsReserved(key)) return null; // a tag list, never an entry
 
         var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var valkeyKey = new ValkeyKey(KeyFor(key));
@@ -58,11 +70,142 @@ internal sealed class ValkeyEntryStore(
         CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(value);
 
         var (absolute, sliding, ttl) = EntryExpiry.ForWrite(options, DateTimeOffset.UtcNow);
         await WriteAsync(KeyFor(key), value, absolute, sliding, ttl, tags: string.Empty, cancellationToken)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Writes the entry and its tags. The entry must never exist without its names in the tag lists, so: add the names,
+    /// write the entry, add the names again (an evict may have removed one in between). There is no undo if the write fails:
+    /// a leftover name is harmless, and for an entry that already had the tag it is still needed.
+    /// </summary>
+    public async Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options,
+        IReadOnlyCollection<string> tags, CancellationToken cancellationToken = default)
+    {
+        KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
+        ArgumentNullException.ThrowIfNull(value);
+        var tagList = TagKeys.Validate(tags);
+
+        var now = DateTimeOffset.UtcNow;
+        var (absolute, sliding, ttl) = EntryExpiry.ForWrite(options, now);
+        var fullKey = KeyFor(key);
+
+        if (tagList.Length == 0)
+        {
+            await WriteAsync(fullKey, value, absolute, sliding, ttl, tags: string.Empty, cancellationToken)
+                .ConfigureAwait(false);
+            return;
+        }
+
+        // Only the absolute limit is a safe bound: sliding reads can keep the entry alive past its first expiry time.
+        var listTtl = EntryExpiry.TimeLeft(absolute, EntryExpiry.None, now) ?? PermanentListTtl;
+        var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
+
+        await AddNamesAsync(db, fullKey, tagList, listTtl, cancellationToken).ConfigureAwait(false);
+        if (AfterNamesAdded is { } afterNames) await afterNames().ConfigureAwait(false);
+
+        await WriteAsync(fullKey, value, absolute, sliding, ttl, TagKeys.Serialize(tagList), cancellationToken)
+            .ConfigureAwait(false);
+        if (AfterEntryWritten is { } afterWrite) await afterWrite().ConfigureAwait(false);
+
+        await AddNamesAsync(db, fullKey, tagList, listTtl, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Adds the entry key to each tag list and gives the list an expiry that never gets shorter. One transaction per list,
+    /// and each list is one key, so this is safe in a cluster. NX sets the expiry on a new list; GT extends an existing one only
+    /// when the new time is later (GT alone does nothing on a key that has no expiry).
+    /// </summary>
+    private async Task AddNamesAsync(IDatabase db, string fullKey, string[] tags, TimeSpan listTtl,
+        CancellationToken cancellationToken)
+    {
+        await Task.WhenAll(tags.Select(tag => AddNameAsync(db, ListKey(tag), fullKey, listTtl, cancellationToken)))
+            .ConfigureAwait(false);
+    }
+
+    private static async Task AddNameAsync(IDatabase db, ValkeyKey list, string fullKey, TimeSpan listTtl,
+        CancellationToken cancellationToken)
+    {
+        var transaction = db.CreateTransaction();
+        var commands = new Task[]
+        {
+            transaction.SetAddAsync(list, fullKey),
+            transaction.KeyExpireAsync(list, listTtl, ExpireWhen.HasNoExpiry),
+            transaction.KeyExpireAsync(list, listTtl, ExpireWhen.GreaterThanCurrentExpiry)
+        };
+
+        var committed = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        await Task.WhenAll(commands).ConfigureAwait(false);
+
+        if (!committed)
+            throw new InvalidOperationException($"Valkey did not commit the tag list update for '{list}'.");
+    }
+
+    private ValkeyKey ListKey(string tag) => new(TagKeys.ListKey(_prefix, tag));
+
+    public async Task<long> EvictByTagAsync(string tag, CancellationToken cancellationToken = default)
+    {
+        TagKeys.ValidateTag(tag);
+
+        var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
+        var list = ListKey(tag);
+        long removed = 0;
+
+        var page = new List<string>(EvictPageSize);
+        await foreach (var name in db.SetScanAsync(list, ValkeyValue.Null, EvictPageSize)
+                           .WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            page.Add((string)name!);
+            if (page.Count < EvictPageSize) continue;
+
+            removed += await EvictPageAsync(db, list, tag, page, cancellationToken).ConfigureAwait(false);
+            page.Clear();
+        }
+
+        if (page.Count > 0)
+            removed += await EvictPageAsync(db, list, tag, page, cancellationToken).ConfigureAwait(false);
+
+        return removed;
+    }
+
+    /// <summary>
+    /// Every command names one key. Deletes the entries that still carry the tag, then takes every name off the list and
+    /// puts back the ones whose entry carries the tag again (a writer was faster than this loop).
+    /// </summary>
+    private static async Task<long> EvictPageAsync(IDatabase db, ValkeyKey list, string tag, List<string> names,
+        CancellationToken cancellationToken)
+    {
+        var carrying = await CarryingAsync(db, tag, names, cancellationToken).ConfigureAwait(false);
+
+        var deleted = await Task.WhenAll(carrying.Select(name => db.KeyDeleteAsync(new ValkeyKey(name))))
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        await Task.WhenAll(names.Select(name => db.SetRemoveAsync(list, name)))
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        var back = await CarryingAsync(db, tag, names, cancellationToken).ConfigureAwait(false);
+        if (back.Count > 0)
+            await Task.WhenAll(back.Select(name => db.SetAddAsync(list, name)))
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        return deleted.Count(d => d);
+    }
+
+    private static async Task<List<string>> CarryingAsync(IDatabase db, string tag, List<string> names,
+        CancellationToken cancellationToken)
+    {
+        var fields = await Task.WhenAll(names.Select(name => db.HashGetAsync(new ValkeyKey(name), TagsField)))
+            .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        var carrying = new List<string>();
+        for (var i = 0; i < names.Count; i++)
+            if (TagKeys.Contains(fields[i], tag)) carrying.Add(names[i]);
+        return carrying;
     }
 
     /// <summary>The one write path: replaces the whole hash and sets the expiry in a single transaction on one key.</summary>
@@ -96,6 +239,7 @@ internal sealed class ValkeyEntryStore(
     public async Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
 
         var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var valkeyKey = new ValkeyKey(KeyFor(key));
@@ -116,9 +260,41 @@ internal sealed class ValkeyEntryStore(
     public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
 
         var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
-        await db.KeyDeleteAsync(new ValkeyKey(KeyFor(key))).WaitAsync(cancellationToken).ConfigureAwait(false);
+        var fullKey = KeyFor(key);
+        var valkeyKey = new ValkeyKey(fullKey);
+
+        // Read the tags and delete in one transaction on one key: still a single round trip, as before tags existed.
+        var transaction = db.CreateTransaction();
+        var read = transaction.HashGetAsync(valkeyKey, TagsField);
+        var delete = transaction.KeyDeleteAsync(valkeyKey);
+
+        var committed = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!committed)
+            throw new InvalidOperationException($"Valkey did not commit the remove for key '{fullKey}'.");
+        await delete.ConfigureAwait(false);
+
+        var tags = await ReadTagsAsync(read).ConfigureAwait(false);
+
+        // Anything missed here is cleaned by the next evict, which checks each name against the entry.
+        if (tags.Length > 0)
+            await Task.WhenAll(tags.Select(tag => db.SetRemoveAsync(ListKey(tag), fullKey)))
+                .WaitAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<string[]> ReadTagsAsync(Task<ValkeyValue> read)
+    {
+        try
+        {
+            return TagKeys.Parse(await read.ConfigureAwait(false));
+        }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // Not a hash (data from another writer): it was removed anyway; there are no names to clean.
+            return [];
+        }
     }
 
     /// <summary>

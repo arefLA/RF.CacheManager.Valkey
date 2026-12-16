@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
@@ -21,7 +22,7 @@ namespace RF.CacheManager.Valkey.Services;
 public sealed class ValkeyCacheManager<TEntity>(
     IValkeyEntryStore store,
     ValkeyCacheManagerOptions settings,
-    ILogger<ValkeyCacheManager<TEntity>>? logger = null) : IValkeyCacheManager<TEntity>
+    ILogger<ValkeyCacheManager<TEntity>>? logger = null) : IValkeyCacheManager<TEntity>, IValkeyTagCache<TEntity>
     where TEntity : class
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
@@ -44,6 +45,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         where TResult : TEntity?
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(factory);
         EnsureCanRoundTrip<TResult>();
 
@@ -89,6 +91,19 @@ public sealed class ValkeyCacheManager<TEntity>(
         return store.SetAsync(key, Serialize(entity), options, cancellationToken);
     }
 
+    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options,
+        IReadOnlyCollection<string> tags, CancellationToken cancellationToken = default)
+    {
+        KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(entity);
+        TagKeys.Validate(tags);
+
+        return store.SetAsync(key, Serialize(entity), options ?? settings.DefaultCacheOptions, tags, cancellationToken);
+    }
+
+    public Task<long> EvictByTagAsync(string tag, CancellationToken cancellationToken = default)
+        => store.EvictByTagAsync(tag, cancellationToken);
+
     public async Task RefreshAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
@@ -97,7 +112,7 @@ public sealed class ValkeyCacheManager<TEntity>(
     }
 
     public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default)
-        => key.HasValue() ? store.RefreshAsync(key, cancellationToken) : Task.FromResult(false);
+        => key.HasValue() && !TagKeys.IsReserved(key) ? store.RefreshAsync(key, cancellationToken) : Task.FromResult(false);
 
     public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -108,7 +123,7 @@ public sealed class ValkeyCacheManager<TEntity>(
 
     public async Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default)
     {
-        if (!key.HasValue()) return false;
+        if (!key.HasValue() || TagKeys.IsReserved(key)) return false;
 
         await store.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
         return true;

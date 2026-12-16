@@ -52,6 +52,36 @@ Sliding expiry works best when the server allows Lua scripts (`EVAL`). Each slid
 
 Absolute limits that are combined with a sliding window are checked with the clock of your app server, so keep server clocks in sync.
 
+## Tag eviction
+
+Save entries with tags, then remove every entry with a tag in one call. Inject `IValkeyTagCache<T>` (registered by the same `AddValkeyCacheManager` call):
+
+```csharp
+public class UserCache(IValkeyTagCache<UserProfile> profiles, IValkeyTagCache<OrderList> orders)
+{
+    public async Task SaveAsync(int id, UserProfile profile, OrderList list)
+    {
+        var options = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30) };
+        await profiles.SetAsync($"user:{id}:profile", profile, options, tags: [$"user:{id}"]);
+        await orders.SetAsync($"user:{id}:orders", list, options, tags: [$"user:{id}", "orders"]);
+    }
+
+    // Removes both entries above.
+    public Task<long> ForgetAsync(int id) => profiles.EvictByTagAsync($"user:{id}");
+}
+```
+
+- **Evicting a tag removes all entries with that tag, of any type.** In the example, `profiles.EvictByTagAsync` also removes the `OrderList` entry. The `T` in `IValkeyTagCache<T>` only matters for `SetAsync`.
+- `EvictByTagAsync` returns how many entries it removed.
+- **It is not atomic.** An entry written while an evict runs may or may not be removed. Entries are removed in pages, so a very large tag takes more than one round trip.
+- A tag is a non-empty string of at most 256 characters, with no space at either end. An entry can have at most 32 tags. Tags are case-sensitive and belong to one `InstanceName`. A bad tag throws `ArgumentException` (`ArgumentNullException` for a null tag or tag list).
+- Keys starting with `__rf_tag__:` are reserved (the tag lists are stored there). `SetAsync`, `RemoveAsync` and `RefreshAsync` throw `ArgumentException` for them; `GetAsync` returns `null`, and `TryRemoveAsync` and `TryRefreshAsync` return `false`.
+- Writing an entry again without a tag, or with other tags, takes it out of the old tag's group.
+- Each tag keeps a list of entry keys in Valkey. A list expires with its entries: when the entries have an absolute expiry, the list lives as long as the longest one; otherwise it lives about 50 years or until the tag is evicted. If the server uses a `volatile-*` memory policy it may drop a list under memory pressure, and that tag then misses some entries on eviction.
+- A decorator set through `CustomImplementation` wraps `IValkeyCacheManager<T>` only, so it does not see tagged writes.
+- `HybridCache` also has tags, but its in-memory copies on other app instances are not cleared without extra setup. This package keeps no local copy, so an evict is seen by every instance at once.
+- Built for a cluster: every command names keys in a single slot, with no multi-key commands, scripts or transactions across keys. It has not been tested on a cluster yet.
+
 ## Valkey commands used
 
 If you limit what the Valkey user may run (ACL), allow these:
@@ -62,6 +92,7 @@ If you limit what the Valkey user may run (ACL), allow these:
 | `HSET`, `DEL`, `PEXPIRE`, `MULTI`, `EXEC` | Writing an entry (replaced in one step) |
 | `DEL` | `RemoveAsync` |
 | `PEXPIRE` | Moving a sliding expiry (fallback, see above) |
+| `SADD`, `SREM`, `SSCAN`, `PEXPIRE ... NX / GT`, `HGET`, `DEL` | Tag eviction (`SADD` and `PEXPIRE` run in `MULTI`/`EXEC`). `RemoveAsync` runs `HGET` and `DEL` together in `MULTI`/`EXEC` (one round trip), then `SREM` only for a tagged entry |
 | `EVAL` / `EVALSHA` | Moving a sliding expiry safely. Recommended; the package works without it |
 | `HMGET`, `EXISTS`, `PEXPIRE` | Run inside that script. The server checks them against the user's permissions too, so allow all three together with `EVAL` |
 
