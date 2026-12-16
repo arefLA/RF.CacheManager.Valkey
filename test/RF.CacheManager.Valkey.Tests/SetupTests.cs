@@ -85,6 +85,23 @@ public class SetupTests
         Assert.True(store.Entries.ContainsKey("k"));
     }
 
+    [Fact]
+    public async Task OnDeserializationError_IsPassedToTheRegisteredStore_ForAnUnreadableExpiryField()
+    {
+        var calls = new List<(string Key, Exception Error)>();
+        var services = new ServiceCollection()
+            .AddValkeyCacheManager(Connection, o => o.OnDeserializationError = (key, error) => calls.Add((key, error)));
+        await using var provider = services.BuildServiceProvider();
+
+        var store = Assert.IsType<Internal.ValkeyEntryStore>(provider.GetRequiredService<IValkeyEntryStore>());
+        var readable = store.TryReadExpiry("my-key", "abc", "-1", out _, out _);
+
+        Assert.False(readable);
+        var call = Assert.Single(calls);
+        Assert.Equal("my-key", call.Key);
+        Assert.IsType<FormatException>(call.Error);
+    }
+
     // BUG-6 in CacheManager.Redis: a manager for one type was accepted, then broke startup with an unrelated error.
     [Fact]
     public void ClosedType_ThrowsArgumentExceptionNamingTheOption()

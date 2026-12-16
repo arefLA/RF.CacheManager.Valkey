@@ -62,7 +62,7 @@ public static class Setup
         services.AddSingleton(_ => new ValkeyConnection(configuration));
         services.AddSingleton<IValkeyEntryStore>(provider =>
             new ValkeyEntryStore(provider.GetRequiredService<ValkeyConnection>(), options.InstanceName,
-                provider.GetService<ILogger<ValkeyEntryStore>>()));
+                provider.GetService<ILogger<ValkeyEntryStore>>(), options.OnDeserializationError));
 
         // The default is always registered as itself, so a decorator can take it in its constructor.
         services.AddScoped(typeof(ValkeyCacheManager<>));

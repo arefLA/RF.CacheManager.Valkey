@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
@@ -194,6 +195,62 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
         Assert.False(await SlideWith("k", absolute, sliding, TimeSpan.FromMinutes(1)));
         var db = await Db();
         Assert.False(await db.KeyExistsAsync(FullKey("k")));
+    }
+
+    private async Task WriteForeignHash(string key, params (string Field, string Value)[] fields)
+    {
+        var db = await Db();
+        await db.HashSetAsync(FullKey(key), fields.Select(f => new HashEntry(f.Field, f.Value)).ToArray());
+    }
+
+    private ValkeyEntryStore StoreWithCallback(List<(string Key, Exception Error)> calls, CapturingLogger<ValkeyEntryStore> logger)
+        => new(Connection, Prefix, logger, (key, error) => calls.Add((key, error)));
+
+    [IntegrationFact]
+    public async Task Get_AndRefresh_WithUnreadableAbsexp_AreMisses_ReportedToLogAndCallback()
+    {
+        await WriteForeignHash("k", ("data", "x"), ("absexp", "abc"), ("sldexp", "-1"));
+        var calls = new List<(string Key, Exception Error)>();
+        var logger = new CapturingLogger<ValkeyEntryStore>();
+        var store = StoreWithCallback(calls, logger);
+
+        Assert.Null(await store.GetAsync("k"));
+        Assert.False(await store.RefreshAsync("k"));
+
+        Assert.Equal(2, calls.Count);
+        Assert.Equal(2, logger.Entries.Count(e => e.Level == LogLevel.Warning));
+    }
+
+    [IntegrationFact]
+    public async Task Get_WithUnreadableSldexp_IsAMiss()
+    {
+        await WriteForeignHash("k", ("data", "x"), ("absexp", "-1"), ("sldexp", "abc"));
+
+        Assert.Null(await Store.GetAsync("k"));
+    }
+
+    [IntegrationFact]
+    public async Task Get_WithSldexpButNoAbsexp_ReturnsTheData_AndSlidesTheExpiry()
+    {
+        await WriteForeignHash("k", ("data", "hello"), ("sldexp", TimeSpan.FromSeconds(10).Ticks.ToString()));
+        var db = await Db();
+        await db.KeyExpireAsync(FullKey("k"), TimeSpan.FromSeconds(3));
+
+        Assert.Equal("hello", Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
+
+        var ttl = (await db.KeyTimeToLiveAsync(FullKey("k")))!.Value;
+        Assert.True(ttl.TotalSeconds > 9.0, $"a missing absexp still means none, so the slide should apply, was {ttl}");
+    }
+
+    [IntegrationFact]
+    public async Task Set_AfterACorruptRead_MakesTheKeyReadableAgain()
+    {
+        await WriteForeignHash("k", ("data", "old"), ("absexp", "abc"), ("sldexp", "-1"));
+        Assert.Null(await Store.GetAsync("k"));
+
+        await Store.SetAsync("k", Bytes("new"), null);
+
+        Assert.Equal("new", Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
     }
 
     /// <summary>Runs a test body with a store whose user may not run scripts (ACL <c>-@scripting</c>).</summary>

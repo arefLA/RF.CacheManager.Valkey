@@ -83,7 +83,10 @@ One shared client is created on first use and closed when the app stops.
 If a stored value cannot be read, it counts as a miss (`GetOrSetAsync` will store a fresh value), but it is not hidden:
 
 - a warning is written to `ILogger<ValkeyCacheManager<T>>` (if logging is set up). It names the key and where the error is, never the data.
-- `options.OnDeserializationError = (key, exception) => ...` is called. The exception message can quote part of the data.
+- `options.OnDeserializationError = (key, exception) => ...` is called. For unreadable JSON the exception message can quote part of the data, so don't log it as is.
+
+The same applies when the stored expiry information of an entry is damaged (an expiry field that is not a number). The read is a miss, and the next `SetAsync` repairs the key. For this case the warning goes to `ILogger<ValkeyEntryStore>` (an internal type, so filter on the category name `RF.CacheManager.Valkey.Internal.ValkeyEntryStore`).
+`OnDeserializationError` is called with a `FormatException` (not a `JsonException`) whose message holds no stored data. This can happen on `RefreshAsync` and `TryRefreshAsync` too, not only on reads.
 
 ## Custom implementation and decorators
 

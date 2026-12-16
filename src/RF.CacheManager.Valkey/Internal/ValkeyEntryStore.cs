@@ -15,7 +15,8 @@ namespace RF.CacheManager.Valkey.Internal;
 /// <c>tags</c> (empty here; filled by tag eviction). The real key expiry is always the time left.
 /// </summary>
 internal sealed class ValkeyEntryStore(
-    ValkeyConnection connection, string? instanceName, ILogger<ValkeyEntryStore>? logger = null) : IValkeyEntryStore
+    ValkeyConnection connection, string? instanceName, ILogger<ValkeyEntryStore>? logger = null,
+    Action<string, Exception>? onCorruptData = null) : IValkeyEntryStore
 {
     internal const string DataField = "data";
     internal const string AbsoluteField = "absexp";
@@ -43,8 +44,7 @@ internal sealed class ValkeyEntryStore(
         if (values.Length < 3 || values[0].IsNull) return null;
 
         var now = DateTimeOffset.UtcNow;
-        var absolute = ReadTicks(values[1]);
-        var sliding = ReadTicks(values[2]);
+        if (!TryReadExpiry(key, values[1], values[2], out var absolute, out var sliding)) return null;
         if (EntryExpiry.IsExpired(absolute, now)) return null;
 
         if (sliding != EntryExpiry.None)
@@ -105,8 +105,7 @@ internal sealed class ValkeyEntryStore(
         if (values.Length < 2 || (values[0].IsNull && values[1].IsNull)) return false;
 
         var now = DateTimeOffset.UtcNow;
-        var absolute = ReadTicks(values[0]);
-        var sliding = ReadTicks(values[1]);
+        if (!TryReadExpiry(key, values[0], values[1], out var absolute, out var sliding)) return false;
         if (EntryExpiry.IsExpired(absolute, now)) return false;
 
         return sliding == EntryExpiry.None ||
@@ -131,7 +130,7 @@ internal sealed class ValkeyEntryStore(
     private const string SlideScript =
         """
         local v = redis.call('HMGET', KEYS[1], 'absexp', 'sldexp')
-        if v[1] == ARGV[1] and v[2] == ARGV[2] then
+        if (v[1] or '') == ARGV[1] and (v[2] or '') == ARGV[2] then
           return redis.call('PEXPIRE', KEYS[1], ARGV[3])
         end
         return redis.call('EXISTS', KEYS[1])
@@ -149,7 +148,7 @@ internal sealed class ValkeyEntryStore(
             {
                 // 0 means the key expired just now: harmless, the next read is a miss.
                 var result = await db.ScriptEvaluateAsync(SlideScript, [key],
-                        [rawAbsolute, rawSliding, milliseconds.ToString(CultureInfo.InvariantCulture)])
+                        [NullToEmpty(rawAbsolute), NullToEmpty(rawSliding), milliseconds.ToString(CultureInfo.InvariantCulture)])
                     .WaitAsync(cancellationToken).ConfigureAwait(false);
                 return (long)result == 1;
             }
@@ -183,6 +182,54 @@ internal sealed class ValkeyEntryStore(
             exception.Message.Contains("ACL failure in script", StringComparison.OrdinalIgnoreCase) ||
             exception.Message.Contains("unknown command", StringComparison.OrdinalIgnoreCase));
 
-    private static long ReadTicks(ValkeyValue value)
-        => !value.IsNull && value.TryParse(out long ticks) ? ticks : EntryExpiry.None;
+    // A missing field is sent as an empty string, which the script treats the same as a missing field.
+    private static ValkeyValue NullToEmpty(ValkeyValue value) => value.IsNull ? string.Empty : value;
+
+    /// <summary>
+    /// Reads the two expiry fields. A missing field means "none". A field that is present but not a number means the
+    /// entry is corrupt: this returns false (the caller treats it as a miss) after logging and calling the callback.
+    /// </summary>
+    internal bool TryReadExpiry(string key, ValkeyValue rawAbsolute, ValkeyValue rawSliding,
+        out long absolute, out long sliding)
+    {
+        sliding = EntryExpiry.None;
+        if (!TryReadTicks(rawAbsolute, out absolute))
+        {
+            ReportCorruptField(key, AbsoluteField);
+            return false;
+        }
+
+        if (!TryReadTicks(rawSliding, out sliding))
+        {
+            ReportCorruptField(key, SlidingField);
+            return false;
+        }
+
+        return true;
+    }
+
+    private static bool TryReadTicks(ValkeyValue value, out long ticks)
+    {
+        ticks = EntryExpiry.None;
+        return value.IsNull || value.TryParse(out ticks);
+    }
+
+    private void ReportCorruptField(string key, string field)
+    {
+        // Neither the log nor the exception holds the stored value.
+        logger?.LogWarning(
+            "The '{Field}' expiry field of key '{Key}' is not a number, so the entry was treated as a miss.", field, key);
+
+        if (onCorruptData is null) return;
+
+        try
+        {
+            onCorruptData(key, new FormatException($"The '{field}' expiry field is not a number."));
+        }
+        catch (Exception callbackException)
+        {
+            logger?.LogError(callbackException,
+                "OnDeserializationError threw for key '{Key}'. The read still returned a miss.", key);
+        }
+    }
 }
