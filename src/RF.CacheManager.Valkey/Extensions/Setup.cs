@@ -18,8 +18,10 @@ public static class Setup
     /// <param name="connectionString">A Valkey.Glide connection string such as <c>localhost:6379,ssl=true,password=secret</c>.
     /// Glide supports only some StackExchange.Redis keywords; an unsupported one (for example <c>abortConnect</c>) throws.</param>
     /// <param name="configure">Optional. Changes the <see cref="ValkeyCacheManagerOptions"/>.</param>
+    /// <remarks>The manager is registered as Transient: it holds no state, so it can be injected into singletons and background services.</remarks>
     /// <exception cref="ArgumentException">The connection string is blank or uses an unsupported keyword, or
     /// <see cref="ValkeyCacheManagerOptions.CustomImplementation"/> is not valid.</exception>
+    /// <exception cref="InvalidOperationException">This was already called on the same <paramref name="services"/>. Call it once.</exception>
     public static IServiceCollection AddValkeyCacheManager(
         this IServiceCollection services,
         string? connectionString,
@@ -35,6 +37,7 @@ public static class Setup
     /// Registers <see cref="IValkeyCacheManager{TEntity}"/> with a shared Valkey.Glide client built from
     /// <paramref name="configuration"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException">This was already called on the same <paramref name="services"/>. Call it once.</exception>
     public static IServiceCollection AddValkeyCacheManager(
         this IServiceCollection services,
         ConfigurationOptions configuration,
@@ -51,6 +54,12 @@ public static class Setup
         ConfigurationOptions configuration,
         Action<ValkeyCacheManagerOptions>? configure)
     {
+        // The last registration would win silently and the first call's settings would be lost, so fail instead.
+        if (services.Any(descriptor => descriptor.ServiceType == typeof(ValkeyConnection)))
+            throw new InvalidOperationException(
+                "AddValkeyCacheManager was already called on this service collection. Call it once and configure " +
+                "everything in that one call (the connection and the options).");
+
         var options = new ValkeyCacheManagerOptions();
         configure?.Invoke(options);
 
@@ -65,8 +74,9 @@ public static class Setup
                 provider.GetService<ILogger<ValkeyEntryStore>>(), options.OnDeserializationError));
 
         // The default is always registered as itself, so a decorator can take it in its constructor.
-        services.AddScoped(typeof(ValkeyCacheManager<>));
-        services.AddScoped(typeof(IValkeyCacheManager<>),
+        // Transient: the manager holds no state, so it can also be injected into a singleton.
+        services.AddTransient(typeof(ValkeyCacheManager<>));
+        services.AddTransient(typeof(IValkeyCacheManager<>),
             options.CustomImplementation ?? typeof(ValkeyCacheManager<>));
 
         return services;
