@@ -1,5 +1,7 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -23,6 +25,11 @@ public sealed class ValkeyCacheManager<TEntity>(
     where TEntity : class
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
+
+    // Subclasses that passed the round-trip check, per options instance. It is static so a scoped manager reuses it,
+    // and it only holds passes, never failures. The options are meant to be set before the first cache call, so a pass
+    // stays true.
+    private static readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<Type, bool>> PassedChecks = new();
 
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -113,8 +120,13 @@ public sealed class ValkeyCacheManager<TEntity>(
     {
         if (typeof(TResult) == typeof(TEntity)) return;
 
+        var serializerOptions = SerializerOptions;
+        if (PassedChecks.TryGetValue(serializerOptions, out var passed) && passed.ContainsKey(typeof(TResult))) return;
+
         if (!HasTypeName(GetEntityTypeInfo(), typeof(TResult)))
             throw SubclassDataLoss(typeof(TResult));
+
+        PassedChecks.GetValue(serializerOptions, static _ => new ConcurrentDictionary<Type, bool>())[typeof(TResult)] = true;
     }
 
     // Opt-in check on the value being written: its runtime type can be a subclass even when its declared type isn't.
@@ -146,11 +158,25 @@ public sealed class ValkeyCacheManager<TEntity>(
 
     private JsonTypeInfo GetEntityTypeInfo()
     {
-        // options.GetTypeInfo is cached per options instance, so this costs no reflection after the first call.
-        // MakeReadOnly fills in the default resolver for unused options, as the serializer does on first use.
+        // The type-info lookup needs read-only options. Once the serializer has locked the app's options they are used
+        // directly (the lookup is cached on them). While they are still open, look up on a throwaway copy so the library
+        // doesn't lock them, and so a converter added later is seen by the next check. A default resolver set directly on
+        // the options is copied too, because it locks its Modifiers once it resolves a type. One wrapped by
+        // JsonTypeInfoResolver.Combine, or a subclass of it, is shared and does get locked.
         var serializerOptions = SerializerOptions;
-        serializerOptions.MakeReadOnly(populateMissingResolver: true);
-        return serializerOptions.GetTypeInfo(typeof(TEntity));
+        if (serializerOptions.IsReadOnly) return serializerOptions.GetTypeInfo(typeof(TEntity));
+
+        var copy = new JsonSerializerOptions(serializerOptions);
+        // A default resolver locks its Modifiers once it resolves a type, so check with a copy of it too.
+        if (serializerOptions.TypeInfoResolver?.GetType() == typeof(DefaultJsonTypeInfoResolver))
+        {
+            var resolver = new DefaultJsonTypeInfoResolver();
+            foreach (var modifier in ((DefaultJsonTypeInfoResolver)serializerOptions.TypeInfoResolver).Modifiers)
+                resolver.Modifiers.Add(modifier);
+            copy.TypeInfoResolver = resolver;
+        }
+        copy.MakeReadOnly(populateMissingResolver: true);
+        return copy.GetTypeInfo(typeof(TEntity));
     }
 
     // Only a [JsonDerivedType] with a name stores the type, which is needed to read the value back as that type.

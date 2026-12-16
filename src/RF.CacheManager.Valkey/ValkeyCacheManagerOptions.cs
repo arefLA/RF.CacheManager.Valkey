@@ -10,7 +10,8 @@ public class ValkeyCacheManagerOptions
     /// <summary>Text put in front of every key, so several apps can share one Valkey server. Default: none.</summary>
     public string? InstanceName { get; set; }
 
-    /// <summary>How values are written and read as JSON. Default: <c>JsonSerializerDefaults.General</c>.</summary>
+    /// <summary>How values are written and read as JSON. Default: <c>JsonSerializerDefaults.General</c>.
+    /// The serializer makes these options read-only the first time they are used, so set everything before the first cache call.</summary>
     public JsonSerializerOptions? SerializerOptions { get; set; }
 
     /// <summary>Expiry used when <c>SetAsync</c> or <c>GetOrSetAsync</c> is called without options. Default: no expiry.</summary>
