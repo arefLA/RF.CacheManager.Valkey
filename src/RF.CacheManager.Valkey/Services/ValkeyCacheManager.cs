@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -24,8 +25,9 @@ public sealed class ValkeyCacheManager<TEntity>(
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
 
-    // The last subclass that passed the round-trip check. Only passes are remembered, never failures.
-    private Type? _roundTripChecked;
+    // Subclasses that passed the round-trip check. Only passes are remembered, never failures, and only once the
+    // options are locked, because open options can still change.
+    private readonly ConcurrentDictionary<Type, bool> _roundTripChecked = new();
 
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -114,13 +116,13 @@ public sealed class ValkeyCacheManager<TEntity>(
     // Otherwise the next read returns a TEntity, so fail on the first call instead of the second.
     private void EnsureCanRoundTrip<TResult>()
     {
-        if (typeof(TResult) == typeof(TEntity) || _roundTripChecked == typeof(TResult)) return;
+        if (typeof(TResult) == typeof(TEntity) || _roundTripChecked.ContainsKey(typeof(TResult))) return;
 
         if (!HasTypeName(GetEntityTypeInfo(), typeof(TResult)))
             throw SubclassDataLoss(typeof(TResult));
 
-        // Remember a pass, so a factory that returns null (nothing is serialized) does not rebuild the type info every call.
-        _roundTripChecked = typeof(TResult);
+        // Once the serializer has locked the options they can't change, so the pass stays true.
+        if (SerializerOptions.IsReadOnly) _roundTripChecked[typeof(TResult)] = true;
     }
 
     // Opt-in check on the value being written: its runtime type can be a subclass even when its declared type isn't.
@@ -154,11 +156,19 @@ public sealed class ValkeyCacheManager<TEntity>(
     {
         // The type-info lookup needs read-only options. Once the serializer has locked the app's options they are used
         // directly (the lookup is cached on them). While they are still open, look up on a throwaway copy so the library
-        // never locks the app's options, and so a converter added later is seen by the next check.
+        // never locks the app's options (or its default resolver), and so a converter added later is seen by the next check.
         var serializerOptions = SerializerOptions;
         if (serializerOptions.IsReadOnly) return serializerOptions.GetTypeInfo(typeof(TEntity));
 
         var copy = new JsonSerializerOptions(serializerOptions);
+        // A default resolver locks its Modifiers once it resolves a type, so check with a copy of it too.
+        if (serializerOptions.TypeInfoResolver?.GetType() == typeof(DefaultJsonTypeInfoResolver))
+        {
+            var resolver = new DefaultJsonTypeInfoResolver();
+            foreach (var modifier in ((DefaultJsonTypeInfoResolver)serializerOptions.TypeInfoResolver).Modifiers)
+                resolver.Modifiers.Add(modifier);
+            copy.TypeInfoResolver = resolver;
+        }
         copy.MakeReadOnly(populateMissingResolver: true);
         return copy.GetTypeInfo(typeof(TEntity));
     }

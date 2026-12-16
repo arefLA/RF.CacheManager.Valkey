@@ -445,6 +445,45 @@ public class ValkeyCacheManagerTests
         Assert.Null(second);
     }
 
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_FailureIsNotRemembered()
+    {
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+
+        for (var i = 0; i < 3; i++)
+            await Assert.ThrowsAsync<InvalidOperationException>(
+                () => cache.GetOrSetAsync<Dog>("k", _ => Task.FromResult<Dog>(null!)));
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_PassOnLockedOptionsStaysPassed()
+    {
+        var serializerOptions = new JsonSerializerOptions();
+        _options.SerializerOptions = serializerOptions;
+        var cache = new ValkeyCacheManager<Member>(_store, _options);
+        await cache.SetAsync("m", new Member { Id = 1 }); // the serializer locks the options here
+        Assert.True(serializerOptions.IsReadOnly);
+
+        await cache.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+        var result = await cache.GetOrSetAsync("k", _ => Task.FromResult(new Employee { Id = 2 }));
+
+        Assert.Equal(2, result.Id);
+    }
+
+    [Fact]
+    public async Task DataLossCheck_DoesNotLockTheAppsDefaultResolver()
+    {
+        var resolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver();
+        var serializerOptions = new JsonSerializerOptions { TypeInfoResolver = resolver };
+        _options.SerializerOptions = serializerOptions;
+        _options.ThrowOnSubclassDataLoss = true;
+        var cache = new ValkeyCacheManager<Animal>(_store, _options);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => cache.SetAsync("k", new Dog()));
+
+        resolver.Modifiers.Add(_ => { }); // would throw if the library had locked the resolver
+    }
+
     private sealed class AnimalNameConverter : System.Text.Json.Serialization.JsonConverter<Animal>
     {
         public override Animal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
