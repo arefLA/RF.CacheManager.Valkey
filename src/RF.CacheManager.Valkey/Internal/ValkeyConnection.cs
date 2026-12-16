@@ -66,7 +66,7 @@ internal sealed class ValkeyConnection : IAsyncDisposable, IDisposable
             connect.ContinueWith(static task =>
             {
                 if (task.IsCompletedSuccessfully) task.Result.Dispose();
-            }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }, CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
     }
 
     /// <summary>Waits for a connect that is still running (Glide's connect timeout limits it), then closes the client.</summary>
