@@ -436,6 +436,8 @@ public class ValkeyCacheManagerTests
     [Fact]
     public async Task GetOrSet_SubclassCheck_StillPassesWhenTheFactoryKeepsReturningNull()
     {
+        // Own options, so the recorded pass doesn't leak into other tests through the shared default options.
+        _options.SerializerOptions = new JsonSerializerOptions();
         var cache = new ValkeyCacheManager<Member>(_store, _options);
 
         var first = await cache.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
