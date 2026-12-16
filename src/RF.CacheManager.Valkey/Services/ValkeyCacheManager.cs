@@ -24,6 +24,9 @@ public sealed class ValkeyCacheManager<TEntity>(
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
 
+    // The last subclass that passed the round-trip check. Only passes are remembered, never failures.
+    private Type? _roundTripChecked;
+
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         if (!key.HasValue()) return null;
@@ -111,10 +114,13 @@ public sealed class ValkeyCacheManager<TEntity>(
     // Otherwise the next read returns a TEntity, so fail on the first call instead of the second.
     private void EnsureCanRoundTrip<TResult>()
     {
-        if (typeof(TResult) == typeof(TEntity)) return;
+        if (typeof(TResult) == typeof(TEntity) || _roundTripChecked == typeof(TResult)) return;
 
         if (!HasTypeName(GetEntityTypeInfo(), typeof(TResult)))
             throw SubclassDataLoss(typeof(TResult));
+
+        // Remember a pass, so a factory that returns null (nothing is serialized) does not rebuild the type info every call.
+        _roundTripChecked = typeof(TResult);
     }
 
     // Opt-in check on the value being written: its runtime type can be a subclass even when its declared type isn't.

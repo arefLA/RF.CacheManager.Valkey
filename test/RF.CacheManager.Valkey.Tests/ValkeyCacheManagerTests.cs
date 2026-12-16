@@ -433,6 +433,18 @@ public class ValkeyCacheManagerTests
         Assert.Contains("employee", Encoding.UTF8.GetString(_store.Entries["k"]));
     }
 
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_StillPassesWhenTheFactoryKeepsReturningNull()
+    {
+        var cache = new ValkeyCacheManager<Member>(_store, _options);
+
+        var first = await cache.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+        var second = await cache.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+
+        Assert.Null(first);
+        Assert.Null(second);
+    }
+
     private sealed class AnimalNameConverter : System.Text.Json.Serialization.JsonConverter<Animal>
     {
         public override Animal Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
