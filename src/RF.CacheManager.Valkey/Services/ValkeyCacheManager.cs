@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Linq;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
@@ -25,9 +26,10 @@ public sealed class ValkeyCacheManager<TEntity>(
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
 
-    // Subclasses that passed the round-trip check. Only passes are remembered, never failures, and only once the
-    // options are locked, because open options can still change.
-    private readonly ConcurrentDictionary<Type, bool> _roundTripChecked = new();
+    // Subclasses that passed the round-trip check, per options instance. It is static so a scoped manager reuses it,
+    // and it only holds passes, never failures. The options are meant to be set before the first cache call, so a pass
+    // stays true.
+    private static readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<Type, bool>> PassedChecks = new();
 
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
@@ -116,13 +118,15 @@ public sealed class ValkeyCacheManager<TEntity>(
     // Otherwise the next read returns a TEntity, so fail on the first call instead of the second.
     private void EnsureCanRoundTrip<TResult>()
     {
-        if (typeof(TResult) == typeof(TEntity) || _roundTripChecked.ContainsKey(typeof(TResult))) return;
+        if (typeof(TResult) == typeof(TEntity)) return;
+
+        var serializerOptions = SerializerOptions;
+        if (PassedChecks.TryGetValue(serializerOptions, out var passed) && passed.ContainsKey(typeof(TResult))) return;
 
         if (!HasTypeName(GetEntityTypeInfo(), typeof(TResult)))
             throw SubclassDataLoss(typeof(TResult));
 
-        // Once the serializer has locked the options they can't change, so the pass stays true.
-        if (SerializerOptions.IsReadOnly) _roundTripChecked[typeof(TResult)] = true;
+        PassedChecks.GetValue(serializerOptions, static _ => new ConcurrentDictionary<Type, bool>())[typeof(TResult)] = true;
     }
 
     // Opt-in check on the value being written: its runtime type can be a subclass even when its declared type isn't.
@@ -156,7 +160,9 @@ public sealed class ValkeyCacheManager<TEntity>(
     {
         // The type-info lookup needs read-only options. Once the serializer has locked the app's options they are used
         // directly (the lookup is cached on them). While they are still open, look up on a throwaway copy so the library
-        // never locks the app's options (or its default resolver), and so a converter added later is seen by the next check.
+        // doesn't lock them, and so a converter added later is seen by the next check. A default resolver set directly on
+        // the options is copied too, because it locks its Modifiers once it resolves a type. One wrapped by
+        // JsonTypeInfoResolver.Combine, or a subclass of it, is shared and does get locked.
         var serializerOptions = SerializerOptions;
         if (serializerOptions.IsReadOnly) return serializerOptions.GetTypeInfo(typeof(TEntity));
 

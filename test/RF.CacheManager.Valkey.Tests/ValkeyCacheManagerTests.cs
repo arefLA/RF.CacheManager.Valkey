@@ -420,7 +420,7 @@ public class ValkeyCacheManagerTests
     }
 
     [Fact]
-    public async Task GetOrSet_SubclassWithTypeName_PassesTheCheckWithoutLockingTheOptions()
+    public async Task GetOrSet_SubclassWithTypeName_PassesTheCheck()
     {
         var serializerOptions = new JsonSerializerOptions();
         _options.SerializerOptions = serializerOptions;
@@ -465,6 +465,43 @@ public class ValkeyCacheManagerTests
         Assert.True(serializerOptions.IsReadOnly);
 
         await cache.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+        var result = await cache.GetOrSetAsync("k", _ => Task.FromResult(new Employee { Id = 2 }));
+
+        Assert.Equal(2, result.Id);
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_PassIsRemembered_AcrossCallsAndManagers_WhileTheOptionsStayOpen()
+    {
+        var checks = 0;
+        _options.SerializerOptions = new JsonSerializerOptions
+        {
+            TypeInfoResolver = new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver
+            {
+                Modifiers = { typeInfo => { if (typeInfo.Type == typeof(Member)) checks++; } }
+            }
+        };
+
+        // A null result never locks the options. A new manager stands for a new request scope.
+        await new ValkeyCacheManager<Member>(_store, _options)
+            .GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+        var second = new ValkeyCacheManager<Member>(_store, _options);
+        await second.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+        await second.GetOrSetAsync<Employee>("k", _ => Task.FromResult<Employee>(null!));
+
+        Assert.Equal(1, checks);
+    }
+
+    [Fact]
+    public async Task GetOrSet_SubclassCheck_WorksWithACombinedResolver()
+    {
+        _options.SerializerOptions = new JsonSerializerOptions
+        {
+            TypeInfoResolver = System.Text.Json.Serialization.Metadata.JsonTypeInfoResolver.Combine(
+                new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver())
+        };
+        var cache = new ValkeyCacheManager<Member>(_store, _options);
+
         var result = await cache.GetOrSetAsync("k", _ => Task.FromResult(new Employee { Id = 2 }));
 
         Assert.Equal(2, result.Id);
