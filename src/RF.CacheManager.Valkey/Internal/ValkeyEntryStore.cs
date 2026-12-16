@@ -266,8 +266,17 @@ internal sealed class ValkeyEntryStore(
         var fullKey = KeyFor(key);
         var valkeyKey = new ValkeyKey(fullKey);
 
-        var tags = await ReadTagsAsync(db, valkeyKey, cancellationToken).ConfigureAwait(false);
-        await db.KeyDeleteAsync(valkeyKey).WaitAsync(cancellationToken).ConfigureAwait(false);
+        // Read the tags and delete in one transaction on one key: still a single round trip, as before tags existed.
+        var transaction = db.CreateTransaction();
+        var read = transaction.HashGetAsync(valkeyKey, TagsField);
+        var delete = transaction.KeyDeleteAsync(valkeyKey);
+
+        var committed = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
+        if (!committed)
+            throw new InvalidOperationException($"Valkey did not commit the remove for key '{fullKey}'.");
+        await delete.ConfigureAwait(false);
+
+        var tags = await ReadTagsAsync(read).ConfigureAwait(false);
 
         // Anything missed here is cleaned by the next evict, which checks each name against the entry.
         if (tags.Length > 0)
@@ -275,16 +284,15 @@ internal sealed class ValkeyEntryStore(
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static async Task<string[]> ReadTagsAsync(IDatabase db, ValkeyKey key, CancellationToken cancellationToken)
+    private static async Task<string[]> ReadTagsAsync(Task<ValkeyValue> read)
     {
         try
         {
-            var field = await db.HashGetAsync(key, TagsField).WaitAsync(cancellationToken).ConfigureAwait(false);
-            return TagKeys.Parse(field);
+            return TagKeys.Parse(await read.ConfigureAwait(false));
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            // Not a hash (data from another writer): remove it anyway; there are no names to clean.
+            // Not a hash (data from another writer): it was removed anyway; there are no names to clean.
             return [];
         }
     }

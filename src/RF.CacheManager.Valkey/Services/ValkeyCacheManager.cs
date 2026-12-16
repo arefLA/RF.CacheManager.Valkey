@@ -45,6 +45,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         where TResult : TEntity?
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(factory);
         EnsureCanRoundTrip<TResult>();
 

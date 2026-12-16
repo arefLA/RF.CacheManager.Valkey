@@ -169,6 +169,21 @@ public class TagCacheTests
     }
 
     [Fact]
+    public async Task GetOrSet_ReservedKey_ThrowsBeforeTheFactoryRuns()
+    {
+        var cache = new ValkeyCacheManager<Person>(OfflineStore(), _options);
+        var factoryRan = false;
+
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.GetOrSetAsync(TagKeys.ReservedPrefix + "x", _ =>
+        {
+            factoryRan = true;
+            return Task.FromResult(new Person());
+        }));
+
+        Assert.False(factoryRan);
+    }
+
+    [Fact]
     public async Task Evict_NullOrBadTag_Throws()
     {
         var cache = new ValkeyCacheManager<Person>(OfflineStore(), _options);

@@ -92,7 +92,7 @@ If you limit what the Valkey user may run (ACL), allow these:
 | `HSET`, `DEL`, `PEXPIRE`, `MULTI`, `EXEC` | Writing an entry (replaced in one step) |
 | `DEL` | `RemoveAsync` |
 | `PEXPIRE` | Moving a sliding expiry (fallback, see above) |
-| `SADD`, `SREM`, `SSCAN`, `PEXPIRE ... NX / GT`, `HGET`, `DEL` | Tag eviction (`SADD` and `PEXPIRE` run in `MULTI`/`EXEC`). `HGET` and `SREM` are also used by `RemoveAsync` to clean the tag lists of a tagged entry |
+| `SADD`, `SREM`, `SSCAN`, `PEXPIRE ... NX / GT`, `HGET`, `DEL` | Tag eviction (`SADD` and `PEXPIRE` run in `MULTI`/`EXEC`). `RemoveAsync` runs `HGET` and `DEL` together in `MULTI`/`EXEC` (one round trip), then `SREM` only for a tagged entry |
 | `EVAL` / `EVALSHA` | Moving a sliding expiry safely. Recommended; the package works without it |
 | `HMGET`, `EXISTS`, `PEXPIRE` | Run inside that script. The server checks them against the user's permissions too, so allow all three together with `EVAL` |
 
