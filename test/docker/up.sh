@@ -3,7 +3,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-if [ ! -f certs/ca.crt ] || [ ! -f certs/server.crt ]; then
+# Make new certificates when they are missing or end within a day (they last 30 days).
+if [ ! -f certs/ca.crt ] || [ ! -f certs/server.crt ] \
+  || ! openssl x509 -checkend 86400 -noout -in certs/ca.crt >/dev/null 2>&1 \
+  || ! openssl x509 -checkend 86400 -noout -in certs/server.crt >/dev/null 2>&1; then
   rm -rf certs && mkdir certs
   openssl req -x509 -newkey rsa:2048 -nodes -days 30 -keyout certs/ca.key -out certs/ca.crt -subj "/CN=rf-test-ca" 2>/dev/null
   openssl req -newkey rsa:2048 -nodes -keyout certs/server.key -out certs/server.csr -subj "/CN=localhost" 2>/dev/null
