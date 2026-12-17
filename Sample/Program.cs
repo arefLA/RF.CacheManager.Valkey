@@ -36,6 +36,10 @@ app.MapDelete("/books/{id}", async (string id, IValkeyCacheManager<Book> cache) 
 // Tags: save a few books with the same tag...
 app.MapPost("/authors/{author}/books", async (string author, Book[] books, IValkeyCacheManager<Book> cache) =>
 {
+    // Every book needs its own id, or they would all share the key "book:" and overwrite each other.
+    if (books.Any(book => string.IsNullOrWhiteSpace(book.Id)))
+        return Results.BadRequest("Every book needs an id.");
+
     foreach (var book in books)
         await cache.SetAsync($"book:{book.Id}", book, tags: [$"author:{author}"]);
     return Results.NoContent();
