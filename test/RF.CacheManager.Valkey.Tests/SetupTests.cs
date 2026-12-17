@@ -57,15 +57,6 @@ public class SetupTests
     }
 
     [Fact]
-    public void SupportedKeywords_Parse()
-    {
-        var services = new ServiceCollection()
-            .AddValkeyCacheManager("localhost:6379,ssl=false,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app");
-
-        Assert.NotEmpty(services);
-    }
-
-    [Fact]
     public void BasicKeywords_AreParsedToTheirValues()
     {
         const string connectionString = "localhost:6379,ssl=true,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app";
