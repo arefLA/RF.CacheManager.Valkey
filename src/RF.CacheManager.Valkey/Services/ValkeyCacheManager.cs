@@ -78,6 +78,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(entity);
 
         return store.SetAsync(key, Serialize(entity), options ?? settings.DefaultCacheOptions, cancellationToken);
@@ -87,6 +88,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(entity);
         TagKeys.Validate(tags);
 

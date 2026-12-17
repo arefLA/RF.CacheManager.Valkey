@@ -106,6 +106,18 @@ public class TagCacheTests
     }
 
     [Fact]
+    public async Task Set_ReservedKey_ThrowsInTheManager_BeforeAnyStoreIsCalled()
+    {
+        // FakeEntryStore does not check reserved keys, so only the manager's own check can make these throw.
+        var cache = Cache<Person>();
+        var key = TagKeys.ReservedPrefix + "x";
+
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.SetAsync(key, new Person()));
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.SetAsync(key, new Person(), ["a"]));
+        Assert.Empty(_store.Entries);
+    }
+
+    [Fact]
     public async Task TaggedSet_NullKey_ThrowsBeforeTheStoreIsCalled()
     {
         await Assert.ThrowsAsync<ArgumentNullException>(() => Cache<Person>().SetAsync(null!, new Person(), ["a"]));
