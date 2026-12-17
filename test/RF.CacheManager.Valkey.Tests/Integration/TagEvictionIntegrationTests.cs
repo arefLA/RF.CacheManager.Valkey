@@ -22,7 +22,78 @@ public class TagEvictionIntegrationTests : IntegrationBase
         => await (await Db()).KeyTimeToLiveAsync(new ValkeyKey(ListKey(tag)));
 
     private async Task<bool> InList(string tag, string key)
-        => await (await Db()).SetContainsAsync(new ValkeyKey(ListKey(tag)), FullKey(key));
+        => await (await Db()).SortedSetScoreAsync(new ValkeyKey(ListKey(tag)), FullKey(key)) is not null;
+
+    private async Task<double?> Score(string tag, string key)
+        => await (await Db()).SortedSetScoreAsync(new ValkeyKey(ListKey(tag)), FullKey(key));
+
+    private static DistributedCacheEntryOptions Absolute(TimeSpan span)
+        => new() { AbsoluteExpirationRelativeToNow = span };
+
+    [IntegrationFact]
+    public async Task Write_PrunesNamesOfEntriesThatExpired_AndKeepsTheRest()
+    {
+        Store.PruneMargin = TimeSpan.Zero;
+        await Store.SetAsync("long", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("slide", Value, new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) }, ["t"]);
+        await Store.SetAsync("none", Value, null, ["t"]);
+        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
+        await Task.Delay(500);
+        Assert.True(await InList("t", "dead")); // nothing has pruned it yet
+
+        await Store.SetAsync("new", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+
+        Assert.False(await InList("t", "dead"));
+        foreach (var name in new[] { "long", "slide", "none", "new" }) Assert.True(await InList("t", name), name);
+        Assert.Equal(4, await (await Db()).SortedSetLengthAsync(new ValkeyKey(ListKey("t"))));
+    }
+
+    [IntegrationFact]
+    public async Task Write_DoesNotPruneAName_InsideTheClockMargin()
+    {
+        await Store.SetAsync("keeper", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]); // keeps the list itself alive
+        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
+        await Task.Delay(500);
+
+        await Store.SetAsync("b", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+
+        Assert.True(await InList("t", "a")); // expired 0.3 s ago, margin is 60 s
+    }
+
+    [IntegrationFact]
+    public async Task Score_IsTheAbsoluteExpiryInMilliseconds_OrTheNoExpiryScore()
+    {
+        var before = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds();
+        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("b", Value, null, ["t"]);
+
+        Assert.InRange((await Score("t", "a"))!.Value, before, before + 5000);
+        Assert.Equal(ValkeyEntryStore.NoExpiryScore, await Score("t", "b"));
+    }
+
+    [IntegrationFact]
+    public async Task Rewrite_WithAShorterExpiry_DoesNotLowerTheScore()
+    {
+        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        var first = await Score("t", "a");
+
+        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(1)), ["t"]);
+
+        Assert.Equal(first, await Score("t", "a"));
+    }
+
+    [IntegrationFact]
+    public async Task Evict_ReturnsOnlyLiveEntries_WhenTheListHoldsDeadNames()
+    {
+        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
+        await Store.SetAsync("live", Value, null, ["t"]);
+        await Task.Delay(500);
+
+        Assert.Equal(1, await Store.EvictByTagAsync("t"));
+        Assert.False(await InList("t", "dead"));
+        Assert.False(await InList("t", "live"));
+        Assert.False(await Exists("live"));
+    }
 
     [IntegrationFact]
     public async Task Evict_RemovesTaggedEntries_AndKeepsOthers()
@@ -128,7 +199,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
         await Task.WhenAll(Enumerable.Range(0, 1200).Select(i => Store.SetAsync($"k{i}", Value, null, ["big"])));
 
         Assert.Equal(1200, await Store.EvictByTagAsync("big"));
-        Assert.Equal(0, await (await Db()).SetLengthAsync(new ValkeyKey(ListKey("big"))));
+        Assert.Equal(0, await (await Db()).SortedSetLengthAsync(new ValkeyKey(ListKey("big"))));
     }
 
     [IntegrationFact]
