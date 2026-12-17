@@ -86,7 +86,10 @@ public class SetupTests
     {
         const string connectionString = "localhost:6379,readFrom=PreferReplica";
 
-        Assert.Equal(global::Valkey.Glide.ConnectionConfiguration.ReadFromStrategy.PreferReplica, ConfigurationOptions.Parse(connectionString).ReadFrom!.Value.Strategy);
+        var readFrom = ConfigurationOptions.Parse(connectionString).ReadFrom;
+
+        Assert.NotNull(readFrom);
+        Assert.Equal(global::Valkey.Glide.ConnectionConfiguration.ReadFromStrategy.PreferReplica, readFrom.Value.Strategy);
         Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
     }
 
