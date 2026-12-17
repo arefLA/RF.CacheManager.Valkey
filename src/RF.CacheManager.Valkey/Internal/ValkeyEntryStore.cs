@@ -55,7 +55,7 @@ internal sealed class ValkeyEntryStore(
     public async Task<byte[]?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
-        if (TagKeys.IsReserved(key)) return null; // a tag list, never an entry
+        TagKeys.ThrowIfReserved(key); // a tag list, never an entry
 
         var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
         var valkeyKey = new ValkeyKey(KeyFor(key));
@@ -74,7 +74,7 @@ internal sealed class ValkeyEntryStore(
         return (byte[]?)values[0];
     }
 
-    public async Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options,
+    public async Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
@@ -91,8 +91,8 @@ internal sealed class ValkeyEntryStore(
     /// write the entry, add the names again (an evict may have removed one in between). There is no undo if the write fails:
     /// a leftover name is harmless, and for an entry that already had the tag it is still needed.
     /// </summary>
-    public async Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options,
-        IReadOnlyCollection<string> tags, CancellationToken cancellationToken = default)
+    public async Task SetAsync(string key, byte[] value, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
         TagKeys.ThrowIfReserved(key);
@@ -276,7 +276,7 @@ internal sealed class ValkeyEntryStore(
                    .ConfigureAwait(false);
     }
 
-    public async Task RemoveAsync(string key, CancellationToken cancellationToken = default)
+    public async Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
         TagKeys.ThrowIfReserved(key);
@@ -293,7 +293,7 @@ internal sealed class ValkeyEntryStore(
         var committed = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!committed)
             throw new InvalidOperationException($"Valkey did not commit the remove for key '{fullKey}'.");
-        await delete.ConfigureAwait(false);
+        var deleted = await delete.ConfigureAwait(false);
 
         var tags = await ReadTagsAsync(read).ConfigureAwait(false);
 
@@ -301,6 +301,8 @@ internal sealed class ValkeyEntryStore(
         if (tags.Length > 0)
             await Task.WhenAll(tags.Select(tag => db.SortedSetRemoveAsync(ListKey(tag), fullKey)))
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
+
+        return deleted;
     }
 
     private static async Task<string[]> ReadTagsAsync(Task<ValkeyValue> read)

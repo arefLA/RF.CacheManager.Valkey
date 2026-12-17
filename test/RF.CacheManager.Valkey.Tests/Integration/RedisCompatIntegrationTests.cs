@@ -159,7 +159,7 @@ public class RedisCompatIntegrationTests : ServerIntegrationBase, IDisposable
     [RedisCompatFact]
     public async Task EntryWrittenByThisPackage_IsReadByRedisCache()
     {
-        await Store.SetAsync("k", Bytes("v"), new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(5) }, ["t"]);
+        await Store.SetAsync("k", Bytes("v"), ["t"], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(5) });
         await Store.SetAsync("plain", Bytes("p"), new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5) });
 
         Assert.Equal("v", Text(await _redis.GetAsync("k")));

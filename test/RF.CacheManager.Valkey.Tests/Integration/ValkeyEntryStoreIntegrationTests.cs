@@ -19,7 +19,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task SetThenGet_RoundTripsBytes_MissReturnsNull()
     {
-        await Store.SetAsync("k", Bytes("hello"), null);
+        await Store.SetAsync("k", Bytes("hello"), options: null);
 
         Assert.Equal("hello", Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
         Assert.Null(await Store.GetAsync("missing"));
@@ -146,7 +146,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
             new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(1) });
         var (absolute, sliding) = await ReadExpiryFields("k");
 
-        await Store.SetAsync("k", Bytes("new"), null); // another caller overwrites between the read and the slide
+        await Store.SetAsync("k", Bytes("new"), options: null); // another caller overwrites between the read and the slide
 
         Assert.True(await SlideWith("k", absolute, sliding, TimeSpan.FromMinutes(1)));
         var db = await Db();
@@ -248,7 +248,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
         await WriteForeignHash("k", ("data", "old"), ("absexp", "abc"), ("sldexp", "-1"));
         Assert.Null(await Store.GetAsync("k"));
 
-        await Store.SetAsync("k", Bytes("new"), null);
+        await Store.SetAsync("k", Bytes("new"), options: null);
 
         Assert.Equal("new", Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
     }
@@ -345,7 +345,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
         var db = await Db();
         Assert.NotNull(await db.KeyTimeToLiveAsync(FullKey("k")));
 
-        await Store.SetAsync("k", Bytes("b"), null);
+        await Store.SetAsync("k", Bytes("b"), options: null);
 
         Assert.Null(await db.KeyTimeToLiveAsync(FullKey("k")));
         Assert.Equal("b", Encoding.UTF8.GetString((await Store.GetAsync("k"))!));
@@ -354,12 +354,12 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Overwrite_ReplacesAllFields_ExtraFieldAndOldTagsAreGone()
     {
-        await Store.SetAsync("k", Bytes("a"), null);
+        await Store.SetAsync("k", Bytes("a"), options: null);
         var db = await Db();
         await db.HashSetAsync(FullKey("k"), "extra", "1");
         await db.HashSetAsync(FullKey("k"), "tags", "old-tag");
 
-        await Store.SetAsync("k", Bytes("b"), null);
+        await Store.SetAsync("k", Bytes("b"), options: null);
 
         var fields = await db.HashGetAllAsync(FullKey("k"));
         Assert.DoesNotContain(fields, f => f.Name == "extra");
@@ -369,7 +369,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Remove_Deletes_AndRefreshOnMissingReturnsFalse()
     {
-        await Store.SetAsync("k", Bytes("a"), null);
+        await Store.SetAsync("k", Bytes("a"), options: null);
 
         await Store.RemoveAsync("k");
 
@@ -392,7 +392,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     {
         var keys = Enumerable.Range(0, 200).Select(i => $"p{i}").ToArray();
 
-        await Task.WhenAll(keys.Select(k => Store.SetAsync(k, Bytes(k), null)));
+        await Task.WhenAll(keys.Select(k => Store.SetAsync(k, Bytes(k), options: null)));
         var values = await Task.WhenAll(keys.Select(k => Store.GetAsync(k)));
 
         Assert.All(keys.Zip(values), pair => Assert.Equal(pair.First, Encoding.UTF8.GetString(pair.Second!)));
@@ -404,7 +404,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     {
         var db = await Db();
         var key = FullKey("atomic");
-        await Store.SetAsync("atomic", Bytes("seed"), null);
+        await Store.SetAsync("atomic", Bytes("seed"), options: null);
         var done = false;
 
         var writer = Task.Run(async () =>
@@ -437,7 +437,7 @@ public class ValkeyEntryStoreIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task CancelledToken_WritesNothing_AndKeepsTheOldEntry()
     {
-        await Store.SetAsync("k", Bytes("old"), null);
+        await Store.SetAsync("k", Bytes("old"), options: null);
         using var cts = new System.Threading.CancellationTokenSource();
         await cts.CancelAsync();
 

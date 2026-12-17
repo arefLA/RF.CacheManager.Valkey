@@ -34,14 +34,14 @@ public class TagEvictionIntegrationTests : IntegrationBase
     public async Task Write_PrunesNamesOfEntriesThatExpired_AndKeepsTheRest()
     {
         Store.PruneMargin = TimeSpan.Zero;
-        await Store.SetAsync("long", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
-        await Store.SetAsync("slide", Value, new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) }, ["t"]);
-        await Store.SetAsync("none", Value, null, ["t"]);
-        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
+        await Store.SetAsync("long", Value, ["t"], Absolute(TimeSpan.FromMinutes(10)));
+        await Store.SetAsync("slide", Value, ["t"], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) });
+        await Store.SetAsync("none", Value, ["t"]);
+        await Store.SetAsync("dead", Value, ["t"], Absolute(TimeSpan.FromMilliseconds(200)));
         await Task.Delay(500);
         Assert.True(await InList("t", "dead")); // nothing has pruned it yet
 
-        await Store.SetAsync("new", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("new", Value, ["t"], Absolute(TimeSpan.FromMinutes(10)));
 
         Assert.False(await InList("t", "dead"));
         foreach (var name in new[] { "long", "slide", "none", "new" }) Assert.True(await InList("t", name), name);
@@ -51,11 +51,11 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Write_DoesNotPruneAName_InsideTheClockMargin()
     {
-        await Store.SetAsync("keeper", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]); // keeps the list itself alive
-        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
+        await Store.SetAsync("keeper", Value, ["t"], Absolute(TimeSpan.FromMinutes(10))); // keeps the list itself alive
+        await Store.SetAsync("a", Value, ["t"], Absolute(TimeSpan.FromMilliseconds(200)));
         await Task.Delay(500);
 
-        await Store.SetAsync("b", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("b", Value, ["t"], Absolute(TimeSpan.FromMinutes(10)));
 
         Assert.True(await InList("t", "a")); // expired 0.3 s ago, margin is 60 s
     }
@@ -64,8 +64,8 @@ public class TagEvictionIntegrationTests : IntegrationBase
     public async Task Score_IsTheAbsoluteExpiryInMilliseconds_OrTheNoExpiryScore()
     {
         var before = DateTimeOffset.UtcNow.AddMinutes(10).ToUnixTimeMilliseconds();
-        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
-        await Store.SetAsync("b", Value, null, ["t"]);
+        await Store.SetAsync("a", Value, ["t"], Absolute(TimeSpan.FromMinutes(10)));
+        await Store.SetAsync("b", Value, ["t"]);
 
         Assert.InRange((await Score("t", "a"))!.Value, before, before + 5000);
         Assert.Equal(ValkeyEntryStore.NoExpiryScore, await Score("t", "b"));
@@ -74,10 +74,10 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Rewrite_WithAShorterExpiry_DoesNotLowerTheScore()
     {
-        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("a", Value, ["t"], Absolute(TimeSpan.FromMinutes(10)));
         var first = await Score("t", "a");
 
-        await Store.SetAsync("a", Value, Absolute(TimeSpan.FromMinutes(1)), ["t"]);
+        await Store.SetAsync("a", Value, ["t"], Absolute(TimeSpan.FromMinutes(1)));
 
         Assert.Equal(first, await Score("t", "a"));
     }
@@ -85,8 +85,8 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Evict_ReturnsOnlyLiveEntries_WhenTheListHoldsDeadNames()
     {
-        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
-        await Store.SetAsync("live", Value, null, ["t"]);
+        await Store.SetAsync("dead", Value, ["t"], Absolute(TimeSpan.FromMilliseconds(200)));
+        await Store.SetAsync("live", Value, ["t"]);
         await Task.Delay(500);
 
         Assert.Equal(1, await Store.EvictByTagAsync("t"));
@@ -98,10 +98,10 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Evict_RemovesTaggedEntries_AndKeepsOthers()
     {
-        await Store.SetAsync("a", Value, null, ["t"]);
-        await Store.SetAsync("b", Value, null, ["t", "u"]);
-        await Store.SetAsync("c", Value, null, ["u"]);
-        await Store.SetAsync("plain", Value, null);
+        await Store.SetAsync("a", Value, ["t"]);
+        await Store.SetAsync("b", Value, ["t", "u"]);
+        await Store.SetAsync("c", Value, ["u"]);
+        await Store.SetAsync("plain", Value, options: null);
 
         Assert.Equal(2, await Store.EvictByTagAsync("t"));
 
@@ -115,7 +115,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Evict_EitherTagRemovesAnEntryWithTwoTags()
     {
-        await Store.SetAsync("a", Value, null, ["t1", "t2"]);
+        await Store.SetAsync("a", Value, ["t1", "t2"]);
 
         Assert.Equal(1, await Store.EvictByTagAsync("t2"));
         Assert.False(await Exists("a"));
@@ -124,7 +124,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Evict_EntryExpiredOnItsOwn_ReturnsZero()
     {
-        await Store.SetAsync("a", Value, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMilliseconds(200) }, ["t"]);
+        await Store.SetAsync("a", Value, ["t"], new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMilliseconds(200) });
         await Task.Delay(500);
 
         Assert.Equal(0, await Store.EvictByTagAsync("t"));
@@ -138,9 +138,9 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Tags_AreCaseSensitive_AndSeparatePerPrefix()
     {
-        await Store.SetAsync("a", Value, null, ["Tag"]);
+        await Store.SetAsync("a", Value, ["Tag"]);
         var other = new ValkeyEntryStore(Connection, Prefix + "other:");
-        await other.SetAsync("a", Value, null, ["Tag"]);
+        await other.SetAsync("a", Value, ["Tag"]);
 
         Assert.Equal(0, await Store.EvictByTagAsync("tag"));
         Assert.Equal(1, await Store.EvictByTagAsync("Tag"));
@@ -150,10 +150,10 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task OverwriteWithOtherTags_OrNone_IsNotEvictedByTheOldTag()
     {
-        await Store.SetAsync("a", Value, null, ["old"]);
-        await Store.SetAsync("a", Value, null, ["new"]);
-        await Store.SetAsync("b", Value, null, ["old"]);
-        await Store.SetAsync("b", Value, null);
+        await Store.SetAsync("a", Value, ["old"]);
+        await Store.SetAsync("a", Value, ["new"]);
+        await Store.SetAsync("b", Value, ["old"]);
+        await Store.SetAsync("b", Value, options: null);
 
         Assert.Equal(0, await Store.EvictByTagAsync("old"));
         Assert.True(await Exists("a"));
@@ -164,7 +164,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Remove_TaggedEntry_RemovesItsNameFromEveryList()
     {
-        await Store.SetAsync("a", Value, null, ["t1", "t2"]);
+        await Store.SetAsync("a", Value, ["t1", "t2"]);
         Assert.True(await InList("t1", "a"));
 
         await Store.RemoveAsync("a");
@@ -176,7 +176,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Remove_UntaggedEntry_AndMissingEntry_Work()
     {
-        await Store.SetAsync("a", Value, null);
+        await Store.SetAsync("a", Value, options: null);
         await Store.RemoveAsync("a");
         await Store.RemoveAsync("never-existed");
 
@@ -196,7 +196,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task Evict_MoreThanOnePage_RemovesEverything()
     {
-        await Task.WhenAll(Enumerable.Range(0, 1200).Select(i => Store.SetAsync($"k{i}", Value, null, ["big"])));
+        await Task.WhenAll(Enumerable.Range(0, 1200).Select(i => Store.SetAsync($"k{i}", Value, ["big"])));
 
         Assert.Equal(1200, await Store.EvictByTagAsync("big"));
         Assert.Equal(0, await (await Db()).SortedSetLengthAsync(new ValkeyKey(ListKey("big"))));
@@ -207,34 +207,34 @@ public class TagEvictionIntegrationTests : IntegrationBase
     {
         var options = (TimeSpan span) => new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = span };
 
-        await Store.SetAsync("a", Value, options(TimeSpan.FromMinutes(10)), ["t"]);
+        await Store.SetAsync("a", Value, ["t"], options(TimeSpan.FromMinutes(10)));
         var first = await ListTtl("t");
         Assert.InRange(first!.Value.TotalMinutes, 9.5, 10);
 
-        await Store.SetAsync("b", Value, options(TimeSpan.FromMinutes(60)), ["t"]);
+        await Store.SetAsync("b", Value, ["t"], options(TimeSpan.FromMinutes(60)));
         Assert.InRange((await ListTtl("t"))!.Value.TotalMinutes, 59, 60); // extended
 
-        await Store.SetAsync("c", Value, options(TimeSpan.FromMinutes(1)), ["t"]);
+        await Store.SetAsync("c", Value, ["t"], options(TimeSpan.FromMinutes(1)));
         Assert.InRange((await ListTtl("t"))!.Value.TotalMinutes, 59, 60); // not shortened
     }
 
     [IntegrationFact]
     public async Task ListExpiry_SlidingOnlyOrNoExpiry_GetsAFarFutureExpiry_ThatNothingShortens()
     {
-        await Store.SetAsync("a", Value, new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(30) }, ["s"]);
+        await Store.SetAsync("a", Value, ["s"], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(30) });
         Assert.True((await ListTtl("s"))!.Value.TotalDays > 365 * 40);
 
-        await Store.SetAsync("b", Value, new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) }, ["s"]);
+        await Store.SetAsync("b", Value, ["s"], new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(1) });
         Assert.True((await ListTtl("s"))!.Value.TotalDays > 365 * 40);
 
-        await Store.SetAsync("c", Value, null, ["n"]);
+        await Store.SetAsync("c", Value, ["n"]);
         Assert.True((await ListTtl("n"))!.Value.TotalDays > 365 * 40);
     }
 
     [IntegrationFact]
     public async Task SlidingEntry_KeptAliveByReads_IsStillEvicted()
     {
-        await Store.SetAsync("a", Value, new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(2) }, ["t"]);
+        await Store.SetAsync("a", Value, ["t"], new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromSeconds(2) });
         for (var i = 0; i < 4; i++)
         {
             await Task.Delay(1000);
@@ -249,7 +249,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
     {
         Store.AfterNamesAdded = () => throw new InvalidOperationException("injected");
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Store.SetAsync("a", Value, null, ["t"]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Store.SetAsync("a", Value, ["t"]));
 
         Assert.False(await Exists("a"));
         Store.AfterNamesAdded = null;
@@ -260,9 +260,9 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task FailedOverwrite_OfATaggedEntry_StillEvictsByTag()
     {
-        await Store.SetAsync("a", Value, null, ["t"]);
+        await Store.SetAsync("a", Value, ["t"]);
         Store.AfterNamesAdded = () => throw new InvalidOperationException("injected");
-        await Assert.ThrowsAsync<InvalidOperationException>(() => Store.SetAsync("a", Value, null, ["t"]));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => Store.SetAsync("a", Value, ["t"]));
         Store.AfterNamesAdded = null;
 
         Assert.True(await Exists("a"));
@@ -281,7 +281,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
             Assert.False(await InList("t", "a"));
         };
 
-        await Store.SetAsync("a", Value, null, ["t"]);
+        await Store.SetAsync("a", Value, ["t"]);
 
         Assert.True(await Exists("a"));
         Assert.True(await InList("t", "a"));
@@ -294,7 +294,7 @@ public class TagEvictionIntegrationTests : IntegrationBase
         const int keys = 200;
         var writers = Enumerable.Range(0, keys).Select(i => Task.Run(async () =>
         {
-            for (var round = 0; round < 5; round++) await Store.SetAsync($"k{i}", Value, null, ["t"]);
+            for (var round = 0; round < 5; round++) await Store.SetAsync($"k{i}", Value, ["t"]);
         }));
         var evictors = Enumerable.Range(0, 3).Select(_ => Task.Run(async () =>
         {
@@ -314,9 +314,9 @@ public class TagEvictionIntegrationTests : IntegrationBase
     [IntegrationFact]
     public async Task ReservedKey_CannotTouchATagList()
     {
-        await Store.SetAsync("a", Value, null, ["t"]);
+        await Store.SetAsync("a", Value, ["t"]);
 
-        await Assert.ThrowsAsync<ArgumentException>(() => Store.SetAsync(TagKeys.ReservedPrefix + "t", Value, null));
+        await Assert.ThrowsAsync<ArgumentException>(() => Store.SetAsync(TagKeys.ReservedPrefix + "t", Value, options: null));
         await Assert.ThrowsAsync<ArgumentException>(() => Store.RemoveAsync(TagKeys.ReservedPrefix + "t"));
 
         Assert.True(await InList("t", "a"));

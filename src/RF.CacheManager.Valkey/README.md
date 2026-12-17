@@ -34,15 +34,18 @@ public class UserService(IValkeyCacheManager<User> cache)
 
 | Method | Does |
 |---|---|
-| `GetAsync(key)` | The value, or `null` on a miss or a blank key |
+| `GetAsync(key)` | The value, or `null` on a miss |
 | `GetOrSetAsync(key, factory, options?)` | Returns the cached value, or calls `factory` and stores the result. A `null` result is not stored |
-| `SetAsync(key, value[, options])` | Stores a value. Without `options`, `DefaultCacheOptions` apply |
-| `RefreshAsync(key)` / `TryRefreshAsync(key)` | Moves the sliding expiry forward. `TryRefreshAsync` returns `false` for a blank or missing key |
-| `RemoveAsync(key)` / `TryRemoveAsync(key)` | Removes the entry. `TryRemoveAsync` returns `false` for a blank key |
+| `SetAsync(key, value, options?)` | Stores a value. Without `options` (or with `null`), `DefaultCacheOptions` apply |
+| `SetAsync(key, value, tags, options?)` | Stores a value with tags (see Tag eviction) |
+| `RefreshAsync(key)` | Moves the sliding expiry forward. Returns `true` if the entry exists, `false` if it is missing, expired or cannot be read |
+| `RemoveAsync(key)` | Removes the entry. Returns `true` if one was removed, `false` if there was none |
+
+Pass the cancellation token by name: `SetAsync(key, value, cancellationToken: ct)`. The third positional argument is `options` (or `tags`), not a token. Writing `SetAsync(key, value, null)` with a literal `null` does not compile (it fits both overloads): write `options: null`, or leave it out.
 
 A `null` value makes `SetAsync` throw `ArgumentNullException`. Invalid expiry options (for example an absolute time in the past) make `SetAsync` throw `ArgumentOutOfRangeException`; `GetOrSetAsync` throws it on a miss before it calls `factory`.
 
-A blank key makes `GetAsync` return `null` and the `Try...` methods return `false`. The other methods throw `ArgumentException`.
+A blank or null key makes every method throw (`ArgumentException`, or `ArgumentNullException` for `null`), `GetAsync` included. Check user input before it becomes a key.
 
 ## Expiry
 
@@ -56,32 +59,33 @@ Absolute limits that are combined with a sliding window are checked with the clo
 
 ## Tag eviction
 
-Save entries with tags, then remove every entry with a tag in one call. Inject `IValkeyTagCache<T>` (registered by the same `AddValkeyCacheManager` call):
+Save entries with tags, then remove every entry with a tag in one call. Write with `IValkeyCacheManager<T>.SetAsync(key, value, tags, options?)` and evict with `IValkeyTagEvictor` (both registered by the same `AddValkeyCacheManager` call):
 
 ```csharp
-public class UserCache(IValkeyTagCache<UserProfile> profiles, IValkeyTagCache<OrderList> orders)
+public class UserCache(
+    IValkeyCacheManager<UserProfile> profiles, IValkeyCacheManager<OrderList> orders, IValkeyTagEvictor evictor)
 {
     public async Task SaveAsync(int id, UserProfile profile, OrderList list)
     {
         var options = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(30) };
-        await profiles.SetAsync($"user:{id}:profile", profile, options, tags: [$"user:{id}"]);
-        await orders.SetAsync($"user:{id}:orders", list, options, tags: [$"user:{id}", "orders"]);
+        await profiles.SetAsync($"user:{id}:profile", profile, tags: [$"user:{id}"], options: options);
+        await orders.SetAsync($"user:{id}:orders", list, tags: [$"user:{id}", "orders"], options: options);
     }
 
     // Removes both entries above.
-    public Task<long> ForgetAsync(int id) => profiles.EvictByTagAsync($"user:{id}");
+    public Task<long> ForgetAsync(int id) => evictor.EvictByTagAsync($"user:{id}");
 }
 ```
 
-- **Evicting a tag removes all entries with that tag, of any type.** In the example, `profiles.EvictByTagAsync` also removes the `OrderList` entry. The `T` in `IValkeyTagCache<T>` only matters for `SetAsync`.
+- **Evicting a tag removes all entries with that tag, of any type.** In the example, evicting `user:1` removes the `OrderList` entry too. `IValkeyTagEvictor` has no type parameter for that reason.
 - `EvictByTagAsync` returns how many entries it removed.
 - **It is not atomic.** An entry written while an evict runs may or may not be removed. Entries are removed in pages, so a very large tag takes more than one round trip.
 - A tag is a non-empty string of at most 256 characters, with no space at either end. An entry can have at most 32 tags. Tags are case-sensitive and belong to one `InstanceName`. A bad tag throws `ArgumentException` (`ArgumentNullException` for a null tag or tag list).
-- Keys starting with `__rf_tag__:` are reserved (the tag lists are stored there). `SetAsync`, `RemoveAsync` and `RefreshAsync` throw `ArgumentException` for them; `GetAsync` returns `null`, and `TryRemoveAsync` and `TryRefreshAsync` return `false`.
+- Keys starting with `__rf_tag__:` are reserved (the tag lists are stored there). Every method throws `ArgumentException` for them.
 - Writing an entry again without a tag, or with other tags, takes it out of the old tag's group.
 - Each tag keeps a list of entry keys in Valkey (a sorted set, scored by the entry's absolute expiry). A list expires with its entries: when the entries have an absolute expiry, the list lives as long as the longest one; otherwise it lives about 50 years or until the tag is evicted. If the server uses a `volatile-*` memory policy it may drop a list under memory pressure, and that tag then misses some entries on eviction.
 - **Lists can keep names of dead entries.** Each tagged write removes the names of entries whose absolute expiry passed more than a minute ago, with no extra Valkey call. Some names stay: names of entries that have only a sliding expiry or none, and names of entries first written with no expiry and later written again with an absolute expiry (the list keeps the higher score). They stay until you evict that tag or remove the entry. A name of an entry written again with other tags stays in the old tag's list in the same way if its earlier write had no absolute expiry; otherwise it is pruned by time. Removing the entry does not clean the old tag's list, only evicting that tag does. A busy tag of such entries grows until you evict it. Eviction cleans the list.
-- A decorator set through `CustomImplementation` wraps `IValkeyCacheManager<T>` only, so it does not see tagged writes.
+- A decorator set through `CustomImplementation` sees tagged writes (they are on `IValkeyCacheManager<T>`), but not eviction (`IValkeyTagEvictor`).
 - `HybridCache` also has tags, but its in-memory copies on other app instances are not cleared without extra setup. This package keeps no local copy, so an evict is seen by every instance at once.
 - Built for a cluster: every command names keys in a single slot, with no multi-key commands, scripts or transactions across keys. It has not been tested on a cluster yet.
 
@@ -122,7 +126,7 @@ If a stored value cannot be read, it counts as a miss (`GetOrSetAsync` will stor
 - `options.OnDeserializationError = (key, exception) => ...` is called. For unreadable JSON the exception message can quote part of the data, so don't log it as is.
 
 The same applies when the stored expiry information of an entry is damaged (an expiry field that is not a number). The read is a miss, and the next `SetAsync` repairs the key. For this case the warning goes to `ILogger<ValkeyEntryStore>` (an internal type, so filter on the category name `RF.CacheManager.Valkey.Internal.ValkeyEntryStore`).
-`OnDeserializationError` is called with a `FormatException` (not a `JsonException`) whose message holds no stored data. This can happen on `RefreshAsync` and `TryRefreshAsync` too, not only on reads.
+`OnDeserializationError` is called with a `FormatException` (not a `JsonException`) whose message holds no stored data. This can happen on `RefreshAsync` too, not only on reads.
 
 ## Custom implementation and decorators
 

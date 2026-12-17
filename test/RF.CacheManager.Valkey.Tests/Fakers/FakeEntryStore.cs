@@ -20,7 +20,7 @@ public sealed class FakeEntryStore : IValkeyEntryStore
     public Task<byte[]?> GetAsync(string key, CancellationToken cancellationToken = default)
         => Task.FromResult(Entries.TryGetValue(key, out var value) ? value : null);
 
-    public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options,
+    public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         Entries[key] = value;
@@ -28,8 +28,8 @@ public sealed class FakeEntryStore : IValkeyEntryStore
         return Task.CompletedTask;
     }
 
-    public Task SetAsync(string key, byte[] value, DistributedCacheEntryOptions? options,
-        IReadOnlyCollection<string> tags, CancellationToken cancellationToken = default)
+    public Task SetAsync(string key, byte[] value, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
     {
         Entries[key] = value;
         LastOptions[key] = options;
@@ -48,9 +48,6 @@ public sealed class FakeEntryStore : IValkeyEntryStore
     public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
         => Task.FromResult(Entries.ContainsKey(key));
 
-    public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
-    {
-        Entries.TryRemove(key, out _);
-        return Task.CompletedTask;
-    }
+    public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
+        => Task.FromResult(Entries.TryRemove(key, out _));
 }

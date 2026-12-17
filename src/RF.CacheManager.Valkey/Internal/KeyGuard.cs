@@ -6,8 +6,6 @@ namespace RF.CacheManager.Valkey.Internal;
 
 internal static class KeyGuard
 {
-    public static bool HasValue([NotNullWhen(true)] this string? str) => !string.IsNullOrWhiteSpace(str);
-
     public static void ThrowIfNullOrWhiteSpace([NotNull] string? value,
         [CallerArgumentExpression(nameof(value))] string? paramName = null)
     {

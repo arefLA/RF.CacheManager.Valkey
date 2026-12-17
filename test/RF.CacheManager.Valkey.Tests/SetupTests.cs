@@ -309,12 +309,12 @@ public class SetupTests
             Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions? options = null,
             CancellationToken cancellationToken = default) where TResult : T?
             => inner.GetOrSetAsync(key, factory, options, cancellationToken);
-        public Task SetAsync(string key, T entity, CancellationToken cancellationToken = default) => inner.SetAsync(key, entity, cancellationToken);
-        public Task SetAsync(string key, T entity, Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions options,
+        public Task SetAsync(string key, T entity, Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions? options = null,
             CancellationToken cancellationToken = default) => inner.SetAsync(key, entity, options, cancellationToken);
-        public Task RefreshAsync(string key, CancellationToken cancellationToken = default) => inner.RefreshAsync(key, cancellationToken);
-        public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default) => inner.TryRefreshAsync(key, cancellationToken);
-        public Task RemoveAsync(string key, CancellationToken cancellationToken = default) => inner.RemoveAsync(key, cancellationToken);
-        public Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default) => inner.TryRemoveAsync(key, cancellationToken);
+        public Task SetAsync(string key, T entity, IReadOnlyCollection<string> tags,
+            Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions? options = null,
+            CancellationToken cancellationToken = default) => inner.SetAsync(key, entity, tags, options, cancellationToken);
+        public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default) => inner.RefreshAsync(key, cancellationToken);
+        public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default) => inner.RemoveAsync(key, cancellationToken);
     }
 }
