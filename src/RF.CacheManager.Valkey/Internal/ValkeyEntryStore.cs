@@ -38,7 +38,7 @@ internal sealed class ValkeyEntryStore(
     internal TimeSpan PruneMargin { get; set; } = TimeSpan.FromSeconds(60); // settable for tests only
 
     // Score of a name whose entry has no absolute expiry (sliding only, or none): it is never pruned by time. A big finite
-    // number, not +inf: Glide 1.2.0 cannot read "inf" back from a scan. Later than any date a DateTimeOffset can hold.
+    // number, not +inf: Glide 1.2.0 could not read "inf" back from a scan (not re-checked on 1.3.0). Later than any date a DateTimeOffset can hold.
     internal const double NoExpiryScore = 1e15;
 
     private readonly string _prefix = instanceName ?? string.Empty;
@@ -370,7 +370,7 @@ internal sealed class ValkeyEntryStore(
     /// <summary>True when the server refused the script itself (no permission, or the command is off), not for timeouts or lost connections.</summary>
     internal static bool IsScriptingBlocked(Exception exception)
         => exception is not (OperationCanceledException or TimeoutException) &&
-           // Glide 1.2.0 words an ACL refusal as "PermissionDenied: User x has no permissions to run the 'evalsha' command".
+           // Glide 1.2.0 and 1.3.0 word an ACL refusal as "PermissionDenied: User x has no permissions to run the 'evalsha' command".
            (exception.Message.Contains("NOPERM", StringComparison.OrdinalIgnoreCase) ||
             exception.Message.Contains("PermissionDenied", StringComparison.OrdinalIgnoreCase) ||
             // A command inside the script (HMGET, PEXPIRE, EXISTS) refused by the user's ACL.
