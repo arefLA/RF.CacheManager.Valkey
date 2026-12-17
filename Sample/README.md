@@ -9,7 +9,7 @@ A small ASP.NET Core app that uses `RF.CacheManager.Valkey`. It shows:
 ## Run it
 
 1. Start Valkey: `docker compose -f Sample/docker-compose.yml up -d`
-2. Start the app: `dotnet run --project Sample --urls http://localhost:5000`
+2. Start the app: `dotnet run --project Sample --framework net10.0 --urls http://localhost:5000` (or `--framework net8.0`)
 3. Try the calls in `Sample/requests.http` (or use curl).
 4. Stop Valkey: `docker compose -f Sample/docker-compose.yml down`
 

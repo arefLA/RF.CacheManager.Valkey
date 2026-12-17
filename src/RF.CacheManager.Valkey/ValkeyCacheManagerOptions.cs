@@ -35,7 +35,7 @@ public class ValkeyCacheManagerOptions
     /// Called with the key and the error when stored data cannot be read. The read still returns a miss.
     /// For unreadable JSON, the exception message can quote part of the data. For an unreadable expiry field the
     /// exception is a <see cref="FormatException"/> with no stored data in it, and the callback can also run during
-    /// <c>TryRefreshAsync</c>. An exception thrown by this callback is caught and logged.
+    /// <c>RefreshAsync</c>. An exception thrown by this callback is caught and logged.
     /// </summary>
     public Action<string, Exception>? OnDeserializationError { get; set; }
 }

@@ -7,17 +7,21 @@ var builder = WebApplication.CreateBuilder(args);
 // One call registers IValkeyCacheManager<T> and IValkeyTagEvictor. The address comes from appsettings.json.
 builder.Services.AddValkeyCacheManager(
     builder.Configuration["Valkey"] ?? "localhost:6379",
-    options => options.DefaultCacheOptions = new DistributedCacheEntryOptions
+    options =>
     {
-        AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10)
+        options.InstanceName = "sample:"; // prefix for every key, so the sample does not touch other data
+        options.DefaultCacheOptions = new DistributedCacheEntryOptions
+        {
+            AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(10)
+        };
     });
 
 var app = builder.Build();
 
-// Set: save a book (uses the default 10 minute expiry).
+// Set: save a book (uses the default 10 minute expiry). The id in the URL is the one that counts.
 app.MapPut("/books/{id}", async (string id, Book book, IValkeyCacheManager<Book> cache) =>
 {
-    await cache.SetAsync($"book:{id}", book);
+    await cache.SetAsync($"book:{id}", book with { Id = id });
     return Results.NoContent();
 });
 
