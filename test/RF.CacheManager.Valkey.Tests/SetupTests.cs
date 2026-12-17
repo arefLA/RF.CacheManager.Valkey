@@ -65,15 +65,32 @@ public class SetupTests
         Assert.NotEmpty(services);
     }
 
-    [Theory]
-    [InlineData("responseTimeout=3000")]
-    [InlineData("readFrom=PreferReplica")]
-    [InlineData("protocol=Resp3")]
-    public void MoreSupportedKeywords_Parse(string keyword)
+    // The registration parses with Glide's own parser, so check what that parser makes of each keyword. Not-empty alone passes even if a keyword is ignored.
+    [Fact]
+    public void ResponseTimeoutKeyword_IsParsed_AndAccepted()
     {
-        var services = new ServiceCollection().AddValkeyCacheManager($"localhost:6379,{keyword}");
+        const string connectionString = "localhost:6379,responseTimeout=3000";
 
-        Assert.NotEmpty(services);
+        Assert.Equal(3000, ConfigurationOptions.Parse(connectionString).ResponseTimeout);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
+    }
+
+    [Fact]
+    public void ReadFromKeyword_IsParsed_AndAccepted()
+    {
+        const string connectionString = "localhost:6379,readFrom=PreferReplica";
+
+        Assert.NotNull(ConfigurationOptions.Parse(connectionString).ReadFrom);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
+    }
+
+    [Fact]
+    public void ProtocolKeyword_IsParsed_AndAccepted()
+    {
+        const string connectionString = "localhost:6379,protocol=Resp3";
+
+        Assert.Equal(Protocol.Resp3, ConfigurationOptions.Parse(connectionString).Protocol);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
     }
 
     [Fact]
