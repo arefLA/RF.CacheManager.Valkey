@@ -68,8 +68,10 @@ public class SetupTests
     [Fact]
     public void BasicKeywords_AreParsedToTheirValues()
     {
-        var options = ConfigurationOptions.Parse("localhost:6379,ssl=true,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app");
+        const string connectionString = "localhost:6379,ssl=true,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app";
+        var options = ConfigurationOptions.Parse(connectionString);
 
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
         Assert.True(options.Ssl);
         Assert.Equal("u", options.User);
         Assert.Equal("p", options.Password);
