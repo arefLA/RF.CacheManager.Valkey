@@ -14,6 +14,8 @@ namespace RF.CacheManager.Valkey.Interfaces;
 /// <remarks>
 /// Eviction is not atomic, and it reaches entries of every type. A decorator set through
 /// <see cref="ValkeyCacheManagerOptions.CustomImplementation"/> wraps <see cref="IValkeyCacheManager{TEntity}"/> only, so it does not see these calls.
+/// A tag's list can keep names of entries that have only a sliding expiry or none, or that were written again with other tags,
+/// until the tag is evicted or the entry is removed.
 /// </remarks>
 public interface IValkeyTagCache<TEntity> where TEntity : class
 {

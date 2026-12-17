@@ -33,6 +33,14 @@ internal sealed class ValkeyEntryStore(
     // so its list gets a time too far away to matter. One rule then covers every case.
     private static readonly TimeSpan PermanentListTtl = TimeSpan.FromDays(365 * 50);
 
+    // A name is pruned from a tag list once its entry's absolute expiry is this far in the past. The margin covers clocks that
+    // differ between app instances and the server, so a live entry never loses its name.
+    internal TimeSpan PruneMargin { get; set; } = TimeSpan.FromSeconds(60); // settable for tests only
+
+    // Score of a name whose entry has no absolute expiry (sliding only, or none): it is never pruned by time. A big finite
+    // number, not +inf: Glide 1.2.0 cannot read "inf" back from a scan. Later than any date a DateTimeOffset can hold.
+    internal const double NoExpiryScore = 1e15;
+
     private readonly string _prefix = instanceName ?? string.Empty;
 
     // Test hooks: run after the names are added (step 1) and after the entry is written (step 2) of a tagged write.
@@ -104,37 +112,48 @@ internal sealed class ValkeyEntryStore(
 
         // Only the absolute limit is a safe bound: sliding reads can keep the entry alive past its first expiry time.
         var listTtl = EntryExpiry.TimeLeft(absolute, EntryExpiry.None, now) ?? PermanentListTtl;
+        var score = ScoreFor(absolute);
         var db = await connection.GetDatabaseAsync(cancellationToken).ConfigureAwait(false);
 
-        await AddNamesAsync(db, fullKey, tagList, listTtl, cancellationToken).ConfigureAwait(false);
+        await AddNamesAsync(db, fullKey, tagList, listTtl, score, cancellationToken).ConfigureAwait(false);
         if (AfterNamesAdded is { } afterNames) await afterNames().ConfigureAwait(false);
 
         await WriteAsync(fullKey, value, absolute, sliding, ttl, TagKeys.Serialize(tagList), cancellationToken)
             .ConfigureAwait(false);
         if (AfterEntryWritten is { } afterWrite) await afterWrite().ConfigureAwait(false);
 
-        await AddNamesAsync(db, fullKey, tagList, listTtl, cancellationToken).ConfigureAwait(false);
+        await AddNamesAsync(db, fullKey, tagList, listTtl, score, cancellationToken).ConfigureAwait(false);
     }
 
+    /// <summary>The sorted-set score of a name: the entry's absolute expiry in Unix milliseconds, or <see cref="NoExpiryScore"/> when it has none.</summary>
+    private static double ScoreFor(long absoluteTicks)
+        => absoluteTicks == EntryExpiry.None
+            ? NoExpiryScore
+            : new DateTimeOffset(absoluteTicks, TimeSpan.Zero).ToUnixTimeMilliseconds();
+
     /// <summary>
-    /// Adds the entry key to each tag list and gives the list an expiry that never gets shorter. One transaction per list,
+    /// Adds the entry key to each tag list (a sorted set: score = the entry's absolute expiry) and drops the names whose entry
+    /// expired more than <see cref="PruneMargin"/> ago. GT keeps a score from going down when two writers race, so a name is
+    /// pruned late at worst, never early. Gives the list an expiry that never gets shorter. One transaction per list,
     /// and each list is one key, so this is safe in a cluster. NX sets the expiry on a new list; GT extends an existing one only
     /// when the new time is later (GT alone does nothing on a key that has no expiry).
     /// </summary>
-    private async Task AddNamesAsync(IDatabase db, string fullKey, string[] tags, TimeSpan listTtl,
+    private async Task AddNamesAsync(IDatabase db, string fullKey, string[] tags, TimeSpan listTtl, double score,
         CancellationToken cancellationToken)
     {
-        await Task.WhenAll(tags.Select(tag => AddNameAsync(db, ListKey(tag), fullKey, listTtl, cancellationToken)))
+        await Task.WhenAll(tags.Select(tag => AddNameAsync(db, ListKey(tag), fullKey, listTtl, score, cancellationToken)))
             .ConfigureAwait(false);
     }
 
-    private static async Task AddNameAsync(IDatabase db, ValkeyKey list, string fullKey, TimeSpan listTtl,
+    private async Task AddNameAsync(IDatabase db, ValkeyKey list, string fullKey, TimeSpan listTtl, double score,
         CancellationToken cancellationToken)
     {
+        var pruneBefore = (DateTimeOffset.UtcNow - PruneMargin).ToUnixTimeMilliseconds();
         var transaction = db.CreateTransaction();
         var commands = new Task[]
         {
-            transaction.SetAddAsync(list, fullKey),
+            transaction.SortedSetAddAsync(list, fullKey, score, SortedSetWhen.GreaterThan),
+            transaction.SortedSetRemoveRangeByScoreAsync(list, double.NegativeInfinity, pruneBefore),
             transaction.KeyExpireAsync(list, listTtl, ExpireWhen.HasNoExpiry),
             transaction.KeyExpireAsync(list, listTtl, ExpireWhen.GreaterThanCurrentExpiry)
         };
@@ -157,10 +176,10 @@ internal sealed class ValkeyEntryStore(
         long removed = 0;
 
         var page = new List<string>(EvictPageSize);
-        await foreach (var name in db.SetScanAsync(list, ValkeyValue.Null, EvictPageSize)
+        await foreach (var entry in db.SortedSetScanAsync(list, ValkeyValue.Null, EvictPageSize)
                            .WithCancellation(cancellationToken).ConfigureAwait(false))
         {
-            page.Add((string)name!);
+            page.Add((string)entry.Element!);
             if (page.Count < EvictPageSize) continue;
 
             removed += await EvictPageAsync(db, list, tag, page, cancellationToken).ConfigureAwait(false);
@@ -185,12 +204,12 @@ internal sealed class ValkeyEntryStore(
         var deleted = await Task.WhenAll(carrying.Select(name => db.KeyDeleteAsync(new ValkeyKey(name))))
             .WaitAsync(cancellationToken).ConfigureAwait(false);
 
-        await Task.WhenAll(names.Select(name => db.SetRemoveAsync(list, name)))
+        await Task.WhenAll(names.Select(name => db.SortedSetRemoveAsync(list, name)))
             .WaitAsync(cancellationToken).ConfigureAwait(false);
 
         var back = await CarryingAsync(db, tag, names, cancellationToken).ConfigureAwait(false);
         if (back.Count > 0)
-            await Task.WhenAll(back.Select(name => db.SetAddAsync(list, name)))
+            await Task.WhenAll(back.Select(name => db.SortedSetAddAsync(list, name, NoExpiryScore, SortedSetWhen.GreaterThan)))
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
 
         return deleted.Count(d => d);
@@ -280,7 +299,7 @@ internal sealed class ValkeyEntryStore(
 
         // Anything missed here is cleaned by the next evict, which checks each name against the entry.
         if (tags.Length > 0)
-            await Task.WhenAll(tags.Select(tag => db.SetRemoveAsync(ListKey(tag), fullKey)))
+            await Task.WhenAll(tags.Select(tag => db.SortedSetRemoveAsync(ListKey(tag), fullKey)))
                 .WaitAsync(cancellationToken).ConfigureAwait(false);
     }
 
