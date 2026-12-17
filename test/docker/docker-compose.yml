@@ -1,0 +1,54 @@
+# Servers for the integration tests. Start with ./up.sh, stop with ./down.sh.
+# Ports: 6379 plain, 6390 TLS, 6391 Redis, 7100-7102 cluster (7000 is taken by AirPlay on macOS).
+name: rf-cachemanager-valkey-tests
+
+services:
+  valkey:
+    image: valkey/valkey:8
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 2s
+      retries: 15
+
+  valkey-tls:
+    image: valkey/valkey:8
+    ports: ["6390:6390"]
+    volumes: ["./certs:/tls:ro"]
+    command: >
+      valkey-server --port 0 --tls-port 6390
+      --tls-cert-file /tls/server.crt --tls-key-file /tls/server.key
+      --tls-ca-cert-file /tls/ca.crt --tls-auth-clients no
+    healthcheck:
+      test: ["CMD", "valkey-cli", "--tls", "--cacert", "/tls/ca.crt", "-p", "6390", "ping"]
+      interval: 2s
+      retries: 15
+
+  # Three masters in one container: the nodes announce 127.0.0.1, so they must reach each other there,
+  # and the host ports must be the same as the container ports.
+  valkey-cluster:
+    image: valkey/valkey:8
+    ports: ["7100-7102:7100-7102"]
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        for p in 7100 7101 7102; do
+          mkdir -p /data/$$p
+          valkey-server --port $$p --cluster-enabled yes --cluster-announce-ip 127.0.0.1 \
+            --cluster-node-timeout 5000 --appendonly no --save "" --daemonize yes --dir /data/$$p > /dev/null
+        done
+        sleep 1
+        valkey-cli --cluster create 127.0.0.1:7100 127.0.0.1:7101 127.0.0.1:7102 --cluster-replicas 0 --cluster-yes
+        tail -f /dev/null
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -p 7100 cluster info | grep -q cluster_state:ok"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7.4
+    ports: ["6391:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 15

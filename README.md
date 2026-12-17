@@ -20,10 +20,19 @@ Async only (Glide has no sync API), `net8.0` and `net10.0`. Entries can also car
 
 ## Running the tests
 
-Unit tests need nothing. Tests that need a real server run only when `VALKEY_URL` is set:
+Unit tests need nothing. Tests that need a real server are skipped unless their variable is set. To start all the servers (needs Docker and `openssl`) and see the variables:
 
 ```
-docker run -d -p 6379:6379 valkey/valkey:8
-VALKEY_URL=localhost:6379 dotnet test
+test/docker/up.sh      # prints the export lines, then:
+dotnet test
+test/docker/down.sh
 ```
 
+| Variable | Server | Tests |
+|---|---|---|
+| `VALKEY_URL` | Valkey on `localhost:6379` | Store, tags, connection |
+| `VALKEY_TLS_URL`, `VALKEY_TLS_CA` | Valkey with TLS on `localhost:6390` and the CA file `up.sh` makes | TLS |
+| `VALKEY_CLUSTER_URL` | Three-node cluster, one address, `127.0.0.1:7100` | Cluster, tag eviction across slots |
+| `REDIS_URL` | Redis on `localhost:6391` | Reading data written by Microsoft's Redis cache |
+
+For just one server: `docker run -d -p 6379:6379 valkey/valkey:8` and `VALKEY_URL=localhost:6379 dotnet test`.

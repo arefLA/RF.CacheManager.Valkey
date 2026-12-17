@@ -7,7 +7,7 @@ A typed Valkey cache for .NET, built on the official [`Valkey.Glide`](https://gi
 - Targets `net8.0` and `net10.0`.
 - **Async only.** Glide has no synchronous API, so there is no `Get`, `Set`, `Remove` without `Async`.
 - Values are stored as JSON (`System.Text.Json`). To change how, set `options.SerializerOptions`. `System.Text.Json` locks those options the first time they are used, so set everything (converters, naming policy) before the first cache call.
-- Tested against Valkey 8. Alpine (musl) Linux is not supported: the Glide package ships no native library for it.
+- Tested against Valkey 8, including TLS and a three-node cluster (give one node's address; tag eviction works across slots). Replicas and failover are not tested. Alpine (musl) Linux is not supported: the Glide package ships no native library for it.
 
 ## Setup
 
@@ -49,6 +49,8 @@ A blank key makes `GetAsync` return `null` and the `Try...` methods return `fals
 Entries use `DistributedCacheEntryOptions`: `AbsoluteExpiration`, `AbsoluteExpirationRelativeToNow`, `SlidingExpiration`. A sliding window is cut short by the absolute limit. Valkey removes the entry itself when time is up.
 
 Sliding expiry works best when the server allows Lua scripts (`EVAL`). Each sliding read then runs a small script that moves the expiry only if the entry was not replaced in the meantime. If the server or user does not allow scripts, the package logs one warning and uses a plain `PEXPIRE` instead. In that case an overwrite that happens during a read can keep the old entry's expiry. Once the fallback starts, it stays until the app restarts, even if scripts are allowed later.
+
+Each entry is a hash with the fields `data`, `absexp` and `sldexp`, the same storage format as Microsoft's Redis cache (`IDistributedCache`), which [CacheManager.Redis](https://github.com/arefLA/CacheManager.Redis) uses. This package reads what that cache wrote and writes what it can read. It adds one more field, `tags`.
 
 Absolute limits that are combined with a sliding window are checked with the clock of your app server, so keep server clocks in sync.
 
@@ -107,6 +109,8 @@ Keywords our tests check on Glide 1.3.0 (other keywords may work too, but we hav
 var configuration = ConfigurationOptions.Parse("localhost:6379");
 builder.Services.AddValkeyCacheManager(configuration);
 ```
+
+TLS: `ssl=true` trusts the certificates your system trusts. For a private CA, call `configuration.TrustIssuer("ca.crt")` on Glide's options before passing them in. This package has no setting that skips certificate checks.
 
 One shared client is created on first use and closed when the app stops.
 
