@@ -65,6 +65,19 @@ public class SetupTests
         Assert.NotEmpty(services);
     }
 
+    [Fact]
+    public void BasicKeywords_AreParsedToTheirValues()
+    {
+        var options = ConfigurationOptions.Parse("localhost:6379,ssl=true,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app");
+
+        Assert.True(options.Ssl);
+        Assert.Equal("u", options.User);
+        Assert.Equal("p", options.Password);
+        Assert.Equal(1, options.DefaultDatabase);
+        Assert.Equal(3000, options.ConnectTimeout);
+        Assert.Equal("app", options.ClientName);
+    }
+
     // The registration parses with Glide's own parser, so check what that parser makes of each keyword. Not-empty alone passes even if a keyword is ignored.
     [Fact]
     public void ResponseTimeoutKeyword_IsParsed_AndAccepted()
@@ -80,7 +93,7 @@ public class SetupTests
     {
         const string connectionString = "localhost:6379,readFrom=PreferReplica";
 
-        Assert.NotNull(ConfigurationOptions.Parse(connectionString).ReadFrom);
+        Assert.Equal(global::Valkey.Glide.ConnectionConfiguration.ReadFromStrategy.PreferReplica, ConfigurationOptions.Parse(connectionString).ReadFrom!.Value.Strategy);
         Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
     }
 
