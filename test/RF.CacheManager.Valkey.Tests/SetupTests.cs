@@ -57,12 +57,49 @@ public class SetupTests
     }
 
     [Fact]
-    public void SupportedKeywords_Parse()
+    public void BasicKeywords_AreParsedToTheirValues()
     {
-        var services = new ServiceCollection()
-            .AddValkeyCacheManager("localhost:6379,ssl=false,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app");
+        const string connectionString = "localhost:6379,ssl=true,user=u,password=p,defaultDatabase=1,connectTimeout=3000,name=app";
+        var options = ConfigurationOptions.Parse(connectionString);
 
-        Assert.NotEmpty(services);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
+        Assert.True(options.Ssl);
+        Assert.Equal("u", options.User);
+        Assert.Equal("p", options.Password);
+        Assert.Equal(1, options.DefaultDatabase);
+        Assert.Equal(3000, options.ConnectTimeout);
+        Assert.Equal("app", options.ClientName);
+    }
+
+    // The registration parses with Glide's own parser, so check what that parser makes of each keyword. Not-empty alone passes even if a keyword is ignored.
+    [Fact]
+    public void ResponseTimeoutKeyword_IsParsed_AndAccepted()
+    {
+        const string connectionString = "localhost:6379,responseTimeout=3000";
+
+        Assert.Equal(3000, ConfigurationOptions.Parse(connectionString).ResponseTimeout);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
+    }
+
+    [Fact]
+    public void ReadFromKeyword_IsParsed_AndAccepted()
+    {
+        const string connectionString = "localhost:6379,readFrom=PreferReplica";
+
+        var readFrom = ConfigurationOptions.Parse(connectionString).ReadFrom;
+
+        Assert.NotNull(readFrom);
+        Assert.Equal(global::Valkey.Glide.ConnectionConfiguration.ReadFromStrategy.PreferReplica, readFrom.Value.Strategy);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
+    }
+
+    [Fact]
+    public void ProtocolKeyword_IsParsed_AndAccepted()
+    {
+        const string connectionString = "localhost:6379,protocol=Resp3";
+
+        Assert.Equal(Protocol.Resp3, ConfigurationOptions.Parse(connectionString).Protocol);
+        Assert.NotEmpty(new ServiceCollection().AddValkeyCacheManager(connectionString));
     }
 
     [Fact]

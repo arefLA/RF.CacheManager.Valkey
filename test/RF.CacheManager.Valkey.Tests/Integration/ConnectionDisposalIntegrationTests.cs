@@ -47,7 +47,7 @@ public class ConnectionDisposalIntegrationTests
 
         connection.Dispose();
 
-        // Not checked: using a database handed out earlier. Glide 1.2.0 crashes the whole process on a closed client.
+        // Not checked: using a database handed out earlier. Glide 1.2.0 crashed the whole process on a closed client (not re-checked on 1.3.0).
         await Assert.ThrowsAsync<ObjectDisposedException>(() => connection.GetDatabaseAsync(default));
     }
 
