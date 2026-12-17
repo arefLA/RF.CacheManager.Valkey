@@ -34,10 +34,10 @@ public class TagEvictionIntegrationTests : IntegrationBase
     public async Task Write_PrunesNamesOfEntriesThatExpired_AndKeepsTheRest()
     {
         Store.PruneMargin = TimeSpan.Zero;
-        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
         await Store.SetAsync("long", Value, Absolute(TimeSpan.FromMinutes(10)), ["t"]);
         await Store.SetAsync("slide", Value, new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(10) }, ["t"]);
         await Store.SetAsync("none", Value, null, ["t"]);
+        await Store.SetAsync("dead", Value, Absolute(TimeSpan.FromMilliseconds(200)), ["t"]);
         await Task.Delay(500);
         Assert.True(await InList("t", "dead")); // nothing has pruned it yet
 
