@@ -65,6 +65,17 @@ public class SetupTests
         Assert.NotEmpty(services);
     }
 
+    [Theory]
+    [InlineData("responseTimeout=3000")]
+    [InlineData("readFrom=PreferReplica")]
+    [InlineData("protocol=Resp3")]
+    public void MoreSupportedKeywords_Parse(string keyword)
+    {
+        var services = new ServiceCollection().AddValkeyCacheManager($"localhost:6379,{keyword}");
+
+        Assert.NotEmpty(services);
+    }
+
     [Fact]
     public async Task Decorator_IsRegisteredAndWrapsDefault()
     {

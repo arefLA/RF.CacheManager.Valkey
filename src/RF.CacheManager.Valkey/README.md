@@ -101,7 +101,7 @@ If you limit what the Valkey user may run (ACL), allow these:
 
 The connection string is read by Valkey.Glide, which supports only some StackExchange.Redis keywords. A StackExchange.Redis string will often fail: for example `abortConnect` is rejected. An unsupported keyword makes `AddValkeyCacheManager` throw an `ArgumentException` that names it.
 
-Keywords accepted by Glide 1.2.0 in our checks: `ssl`, `user`, `password`, `defaultDatabase`, `connectTimeout`, `responseTimeout`, `readFrom`, `protocol`, `name`. For anything else, pass Glide's own options:
+Keywords accepted by Glide 1.3.0 in our checks: `ssl`, `user`, `password`, `defaultDatabase`, `connectTimeout`, `responseTimeout`, `readFrom`, `protocol`, `name`. For anything else, pass Glide's own options:
 
 ```csharp
 var configuration = ConfigurationOptions.Parse("localhost:6379");
