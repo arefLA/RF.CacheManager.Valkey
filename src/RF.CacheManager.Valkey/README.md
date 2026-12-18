@@ -47,6 +47,12 @@ A `null` value makes `SetAsync` throw `ArgumentNullException`. Invalid expiry op
 
 A blank or null key makes every method throw (`ArgumentException`, or `ArgumentNullException` for `null`), `GetAsync` included. Check user input before it becomes a key.
 
+## Using this package with AI tools
+
+- The package ships its XML docs. Each method you call has a short code example, so editors and AI tools show it as you type.
+- [`llms.txt`](https://github.com/arefLA/RF.CacheManager.Valkey/blob/main/llms.txt) is a short guide: setup, methods and rules. Give its link to your AI tool.
+- Error messages say how to fix the problem, for example what a valid expiry looks like.
+
 ## Expiry
 
 Entries use `DistributedCacheEntryOptions`: `AbsoluteExpiration`, `AbsoluteExpirationRelativeToNow`, `SlidingExpiration`. A sliding window is cut short by the absolute limit. Valkey removes the entry itself when time is up.

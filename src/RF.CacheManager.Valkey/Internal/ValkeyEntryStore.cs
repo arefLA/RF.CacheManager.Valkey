@@ -162,7 +162,7 @@ internal sealed class ValkeyEntryStore(
         await Task.WhenAll(commands).ConfigureAwait(false);
 
         if (!committed)
-            throw new InvalidOperationException($"Valkey did not commit the tag list update for '{list}'.");
+            throw new InvalidOperationException($"Valkey did not commit the tag list update for '{list}'. Check that the server is reachable, is not read-only and has memory left, then try again.");
     }
 
     private ValkeyKey ListKey(string tag) => new(TagKeys.ListKey(_prefix, tag));
@@ -252,7 +252,7 @@ internal sealed class ValkeyEntryStore(
         await Task.WhenAll(commands).ConfigureAwait(false);
 
         if (!committed)
-            throw new InvalidOperationException($"Valkey did not commit the write for key '{fullKey}'.");
+            throw new InvalidOperationException($"Valkey did not commit the write for key '{fullKey}'. Check that the server is reachable, is not read-only and has memory left, then try again.");
     }
 
     public async Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
@@ -292,7 +292,7 @@ internal sealed class ValkeyEntryStore(
 
         var committed = await transaction.ExecuteAsync().WaitAsync(cancellationToken).ConfigureAwait(false);
         if (!committed)
-            throw new InvalidOperationException($"Valkey did not commit the remove for key '{fullKey}'.");
+            throw new InvalidOperationException($"Valkey did not commit the remove for key '{fullKey}'. Check that the server is reachable, is not read-only and has memory left, then try again.");
         var deleted = await delete.ConfigureAwait(false);
 
         var tags = await ReadTagsAsync(read).ConfigureAwait(false);

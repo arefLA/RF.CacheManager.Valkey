@@ -11,7 +11,9 @@ internal static class KeyGuard
     {
         ArgumentNullException.ThrowIfNull(value, paramName);
 
-        if (string.IsNullOrWhiteSpace(value))
-            throw new ArgumentException($"Required input {paramName} was empty.", paramName);
+        if (!string.IsNullOrWhiteSpace(value)) return;
+
+        var example = paramName == "key" ? "\"user:42\"" : "\"localhost:6379\"";
+        throw new ArgumentException($"The {paramName} must not be blank. Pass a non-empty string, for example {example}.", paramName);
     }
 }

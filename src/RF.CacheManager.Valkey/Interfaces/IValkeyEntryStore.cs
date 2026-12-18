@@ -7,6 +7,7 @@ using Microsoft.Extensions.Caching.Distributed;
 namespace RF.CacheManager.Valkey.Interfaces;
 
 /// <summary>
+/// Advanced. Most apps should use <see cref="IValkeyCacheManager{TEntity}"/> instead.
 /// The storage layer under <see cref="Services.ValkeyCacheManager{TEntity}"/>: raw bytes in, raw bytes out,
 /// with expiry handled. Registered by <c>AddValkeyCacheManager</c>.
 /// </summary>

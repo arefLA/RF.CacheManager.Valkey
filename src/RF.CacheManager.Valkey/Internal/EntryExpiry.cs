@@ -20,20 +20,20 @@ internal static class EntryExpiry
         {
             if (relative <= TimeSpan.Zero)
                 throw new ArgumentOutOfRangeException(nameof(options),
-                    relative, "AbsoluteExpirationRelativeToNow must be positive.");
+                    relative, "AbsoluteExpirationRelativeToNow must be positive. For example: AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5).");
             absolute = now + relative;
         }
         else if (options.AbsoluteExpiration is { } fixedTime)
         {
             if (fixedTime <= now)
                 throw new ArgumentOutOfRangeException(nameof(options),
-                    fixedTime, "AbsoluteExpiration must be in the future.");
+                    fixedTime, "AbsoluteExpiration must be in the future. For example: AbsoluteExpiration = DateTimeOffset.UtcNow.AddMinutes(5).");
             absolute = fixedTime;
         }
 
         if (options.SlidingExpiration is { } sliding && sliding <= TimeSpan.Zero)
             throw new ArgumentOutOfRangeException(nameof(options),
-                sliding, "SlidingExpiration must be positive.");
+                sliding, "SlidingExpiration must be positive. For example: SlidingExpiration = TimeSpan.FromMinutes(20).");
 
         var absoluteTicks = absolute?.UtcTicks ?? None;
         var slidingTicks = options.SlidingExpiration?.Ticks ?? None;
