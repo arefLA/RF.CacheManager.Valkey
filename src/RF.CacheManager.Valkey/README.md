@@ -93,7 +93,7 @@ public class UserCache(
 - **Lists can keep names of dead entries.** Each tagged write removes the names of entries whose absolute expiry passed more than a minute ago, with no extra Valkey call. Some names stay: names of entries that have only a sliding expiry or none, and names of entries first written with no expiry and later written again with an absolute expiry (the list keeps the higher score). They stay until you evict that tag or remove the entry. A name of an entry written again with other tags stays in the old tag's list in the same way if its earlier write had no absolute expiry; otherwise it is pruned by time. Removing the entry does not clean the old tag's list, only evicting that tag does. A busy tag of such entries grows until you evict it. Eviction cleans the list.
 - A decorator set through `CustomImplementation` sees tagged writes (they are on `IValkeyCacheManager<T>`), but not eviction (`IValkeyTagEvictor`).
 - `HybridCache` also has tags, but its in-memory copies on other app instances are not cleared without extra setup. This package keeps no local copy, so an evict is seen by every instance at once.
-- Built for a cluster: every command names keys in a single slot, with no multi-key commands, scripts or transactions across keys. It has not been tested on a cluster yet.
+- Built for a cluster: every command names keys in a single slot, with no multi-key commands, scripts or transactions across keys. Our tests run it on a three-node cluster.
 
 ## Valkey commands used
 

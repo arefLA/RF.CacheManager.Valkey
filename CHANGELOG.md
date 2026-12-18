@@ -12,6 +12,7 @@ Versions follow [Semantic Versioning](https://semver.org/).
 - The package now ships its XML documentation, so editors and AI tools show it.
 - A short code example in the XML docs of each public method (`IValkeyCacheManager<T>`, `IValkeyTagEvictor`, `AddValkeyCacheManager`, `ValkeyCacheManagerOptions`).
 - `llms.txt` at the repo root and a "Using this package with AI tools" section in the package README.
+- Package metadata for nuget.org: description, tags, MIT license, icon, package README, repository URL, Source Link and a symbols package (`.snupkg`).
 
 ### Changed
 
