@@ -5,6 +5,25 @@
         <Nullable>enable</Nullable>
         <PackageId>RF.CacheManager.Valkey</PackageId>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
+        <Title>RF.CacheManager.Valkey – typed Valkey cache for .NET</Title>
+        <Authors>Aref Nozarpour</Authors>
+        <Company>Phoenix.Devs</Company>
+        <Description>Typed Valkey cache for .NET 8 and .NET 10. Built on the official Valkey Glide client. Typed Get/Set/GetOrSet, JSON values, sliding and absolute expiry, tag eviction, and one-line ASP.NET Core registration. The Valkey sibling of CacheManager.Redis.</Description>
+        <Copyright>Copyright (c) 2026 Aref Nozarpour</Copyright>
+        <PackageTags>valkey;glide;valkey-glide;cache;caching;cache-manager;distributed-cache;IDistributedCache;redis-compatible;aspnetcore;dependency-injection;system-text-json;typed-cache;tag-eviction;dotnet;net8;net10</PackageTags>
+        <PackageLicenseExpression>MIT</PackageLicenseExpression>
+        <PackageReadmeFile>README.md</PackageReadmeFile>
+        <PackageIcon>icon.png</PackageIcon>
+        <PackageProjectUrl>https://github.com/arefLA/RF.CacheManager.Valkey</PackageProjectUrl>
+        <RepositoryUrl>https://github.com/arefLA/RF.CacheManager.Valkey</RepositoryUrl>
+        <RepositoryType>git</RepositoryType>
+        <PackageReleaseNotes>https://github.com/arefLA/RF.CacheManager.Valkey/blob/main/CHANGELOG.md</PackageReleaseNotes>
+        <PublishRepositoryUrl>true</PublishRepositoryUrl>
+        <EmbedUntrackedSources>true</EmbedUntrackedSources>
+        <IncludeSymbols>true</IncludeSymbols>
+        <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+        <Deterministic>true</Deterministic>
+        <ContinuousIntegrationBuild Condition="'$(GITHUB_ACTIONS)' == 'true'">true</ContinuousIntegrationBuild>
     </PropertyGroup>
 
     <ItemGroup>
@@ -21,6 +40,11 @@
         <PackageReference Include="Microsoft.Extensions.Caching.Abstractions" Version="10.0.0" />
         <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" Version="10.0.0" />
         <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="README.md" Pack="true" PackagePath="\" />
+        <None Include="icon.png" Pack="true" PackagePath="\" />
     </ItemGroup>
 
     <ItemGroup>
