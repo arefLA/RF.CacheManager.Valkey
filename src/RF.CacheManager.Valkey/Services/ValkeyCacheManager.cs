@@ -22,7 +22,7 @@ namespace RF.CacheManager.Valkey.Services;
 public sealed class ValkeyCacheManager<TEntity>(
     IValkeyEntryStore store,
     ValkeyCacheManagerOptions settings,
-    ILogger<ValkeyCacheManager<TEntity>>? logger = null) : IValkeyCacheManager<TEntity>, IValkeyTagCache<TEntity>
+    ILogger<ValkeyCacheManager<TEntity>>? logger = null) : IValkeyCacheManager<TEntity>
     where TEntity : class
 {
     private static readonly JsonSerializerOptions DefaultSerializerOptions = new(JsonSerializerDefaults.General);
@@ -34,7 +34,8 @@ public sealed class ValkeyCacheManager<TEntity>(
 
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
-        if (!key.HasValue()) return null;
+        KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
 
         var cached = await store.GetAsync(key, cancellationToken).ConfigureAwait(false);
         return cached is null ? null : Deserialize(key, cached);
@@ -73,60 +74,41 @@ public sealed class ValkeyCacheManager<TEntity>(
         return entity;
     }
 
-    public Task SetAsync(string key, TEntity entity, CancellationToken cancellationToken = default)
-    {
-        KeyGuard.ThrowIfNullOrWhiteSpace(key);
-        ArgumentNullException.ThrowIfNull(entity);
-
-        return store.SetAsync(key, Serialize(entity), settings.DefaultCacheOptions, cancellationToken);
-    }
-
-    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions options,
+    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(entity);
-        ArgumentNullException.ThrowIfNull(options);
 
-        return store.SetAsync(key, Serialize(entity), options, cancellationToken);
+        return store.SetAsync(key, Serialize(entity), options ?? settings.DefaultCacheOptions, cancellationToken);
     }
 
-    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options,
-        IReadOnlyCollection<string> tags, CancellationToken cancellationToken = default)
+    public Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
         ArgumentNullException.ThrowIfNull(entity);
         TagKeys.Validate(tags);
 
-        return store.SetAsync(key, Serialize(entity), options ?? settings.DefaultCacheOptions, tags, cancellationToken);
+        return store.SetAsync(key, Serialize(entity), tags, options ?? settings.DefaultCacheOptions, cancellationToken);
     }
 
-    public Task<long> EvictByTagAsync(string tag, CancellationToken cancellationToken = default)
-        => store.EvictByTagAsync(tag, cancellationToken);
-
-    public async Task RefreshAsync(string key, CancellationToken cancellationToken = default)
+    public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
 
-        await store.RefreshAsync(key, cancellationToken).ConfigureAwait(false);
+        return store.RefreshAsync(key, cancellationToken);
     }
 
-    public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default)
-        => key.HasValue() && !TagKeys.IsReserved(key) ? store.RefreshAsync(key, cancellationToken) : Task.FromResult(false);
-
-    public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
+    public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
+        TagKeys.ThrowIfReserved(key);
 
         return store.RemoveAsync(key, cancellationToken);
-    }
-
-    public async Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default)
-    {
-        if (!key.HasValue() || TagKeys.IsReserved(key)) return false;
-
-        await store.RemoveAsync(key, cancellationToken).ConfigureAwait(false);
-        return true;
     }
 
     // A subclass result is only safe to cache if the serializer writes and reads it back as that subclass.

@@ -1,0 +1,22 @@
+@host = http://localhost:5000
+
+### Save, read and remove one book
+PUT {{host}}/books/1
+Content-Type: application/json
+
+{ "id": "1", "title": "Dune" }
+
+###
+GET {{host}}/books/1
+
+###
+DELETE {{host}}/books/1
+
+### Save two books with the tag "author:herbert", then remove both in one call
+POST {{host}}/authors/herbert/books
+Content-Type: application/json
+
+[ { "id": "1", "title": "Dune" }, { "id": "2", "title": "Dune Messiah" } ]
+
+###
+DELETE {{host}}/authors/herbert/books

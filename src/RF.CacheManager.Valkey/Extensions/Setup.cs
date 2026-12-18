@@ -12,7 +12,7 @@ namespace RF.CacheManager.Valkey.Extensions;
 public static class Setup
 {
     /// <summary>
-    /// Registers <see cref="IValkeyCacheManager{TEntity}"/> and <see cref="IValkeyTagCache{TEntity}"/> with a shared Valkey.Glide client.
+    /// Registers <see cref="IValkeyCacheManager{TEntity}"/> and <see cref="IValkeyTagEvictor"/> with a shared Valkey.Glide client.
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="connectionString">A Valkey.Glide connection string such as <c>localhost:6379,ssl=true,password=secret</c>.
@@ -78,8 +78,7 @@ public static class Setup
         services.AddTransient(typeof(ValkeyCacheManager<>));
         services.AddTransient(typeof(IValkeyCacheManager<>),
             options.CustomImplementation ?? typeof(ValkeyCacheManager<>));
-        // Tagged writes and eviction always go to the default manager (a decorator wraps IValkeyCacheManager<T> only).
-        services.AddTransient(typeof(IValkeyTagCache<>), typeof(ValkeyCacheManager<>));
+        services.AddTransient<IValkeyTagEvictor, ValkeyTagEvictor>();
 
         return services;
     }

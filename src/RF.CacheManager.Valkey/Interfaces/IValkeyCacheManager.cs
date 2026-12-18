@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
@@ -15,7 +16,8 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
     /// <summary>Gets the entity with the given key.</summary>
     /// <param name="key">A string identifying the requested entity.</param>
     /// <param name="cancellationToken">Optional. Cancels the wait for the operation.</param>
-    /// <returns>The entity, or null when it is not cached, the key is null or whitespace, or the stored data cannot be read.</returns>
+    /// <returns>The entity, or null when it is not cached or the stored data cannot be read.</returns>
+    /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
     /// <remarks>Stored data that cannot be read is reported through the logger and
     /// <see cref="ValkeyCacheManagerOptions.OnDeserializationError"/>, then treated as a miss.</remarks>
     Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default);
@@ -36,30 +38,43 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
         where TResult : TEntity?;
 
-    /// <summary>Stores an entity with the default expiry options, if any were configured.</summary>
-    /// <exception cref="ArgumentException">The key is null or whitespace.</exception>
+    /// <summary>Stores an entity. Without <paramref name="options"/>, <see cref="ValkeyCacheManagerOptions.DefaultCacheOptions"/> are used.</summary>
+    /// <param name="key">A string identifying the entity. Must not start with <c>__rf_tag__:</c>.</param>
+    /// <param name="entity">The value to store.</param>
+    /// <param name="options">Optional. Expiry for this entry. Null means the default options.</param>
+    /// <param name="cancellationToken">Optional. Cancels the wait for the operation. Pass it by name: <c>cancellationToken: ct</c>.</param>
+    /// <exception cref="ArgumentException">The key is null, whitespace or reserved.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="entity"/> is null.</exception>
-    /// <exception cref="ArgumentOutOfRangeException">The default expiry options are not valid.</exception>
-    Task SetAsync(string key, TEntity entity, CancellationToken cancellationToken = default);
-
-    /// <summary>Stores an entity with the given expiry options.</summary>
-    /// <exception cref="ArgumentException">The key is null or whitespace.</exception>
-    /// <exception cref="ArgumentNullException"><paramref name="entity"/> or <paramref name="options"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The expiry options are not valid, for example an absolute time in the past.</exception>
-    Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions options,
+    Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default);
 
-    /// <summary>Moves the sliding expiry of an entry forward. Does nothing when the entry is missing or has no sliding expiry.</summary>
-    /// <exception cref="ArgumentException">The key is null or whitespace.</exception>
-    Task RefreshAsync(string key, CancellationToken cancellationToken = default);
+    /// <summary>
+    /// Stores an entity with tags. <see cref="IValkeyTagEvictor.EvictByTagAsync"/> later removes every entry that has a tag.
+    /// </summary>
+    /// <param name="key">A string identifying the entity. Must not start with <c>__rf_tag__:</c>.</param>
+    /// <param name="entity">The value to store.</param>
+    /// <param name="tags">The entry's tags. At most 32; each non-empty, at most 256 characters, no space at either end; case-sensitive. Duplicates are ignored.</param>
+    /// <param name="options">Optional. Expiry for this entry. Null means the default options.</param>
+    /// <param name="cancellationToken">Optional. Cancels the wait for the operation. Pass it by name: <c>cancellationToken: ct</c>.</param>
+    /// <exception cref="ArgumentException">The key is blank or reserved, or a tag is not valid.</exception>
+    /// <exception cref="ArgumentNullException"><paramref name="entity"/> or <paramref name="tags"/> is null.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">The expiry options are not valid.</exception>
+    /// <remarks>
+    /// A tag's list can keep the name of an entry that has only a sliding expiry or none, until the tag is evicted or the entry is removed.
+    /// It can also keep the name of an entry that was written again with other tags: removing the entry does not clean the old tag's list,
+    /// so the name stays until that tag is evicted (or, if the earlier write had an absolute expiry, until time prunes it).
+    /// </remarks>
+    Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default);
 
-    /// <summary>Like <see cref="RefreshAsync"/>, but returns false instead of throwing for a blank key, and false when the entry does not exist.</summary>
-    Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default);
+    /// <summary>Moves the sliding expiry of an entry forward.</summary>
+    /// <returns>True when the entry exists (its sliding expiry is moved if it has one); false when it is missing, expired or cannot be read.</returns>
+    /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
+    Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default);
 
-    /// <summary>Removes an entry. Does nothing when it does not exist.</summary>
-    /// <exception cref="ArgumentException">The key is null or whitespace.</exception>
-    Task RemoveAsync(string key, CancellationToken cancellationToken = default);
-
-    /// <summary>Like <see cref="RemoveAsync"/>, but returns false instead of throwing for a blank key.</summary>
-    Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default);
+    /// <summary>Removes an entry.</summary>
+    /// <returns>True when an entry was removed; false when there was none.</returns>
+    /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
+    Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default);
 }

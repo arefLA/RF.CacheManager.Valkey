@@ -20,7 +20,7 @@ public class ValkeyCacheManagerOptions
     /// <summary>
     /// Replaces the default <c>ValkeyCacheManager&lt;&gt;</c>. Must be an open generic class with one type parameter
     /// that implements <c>IValkeyCacheManager&lt;T&gt;</c> for that same <c>T</c>, for example a decorator
-    /// that takes <c>ValkeyCacheManager&lt;T&gt;</c> in its constructor. An invalid type makes
+    /// that takes <c>ValkeyCacheManager&lt;T&gt;</c> in its constructor. It sees every <c>SetAsync</c>, tagged ones too. An invalid type makes
     /// <c>AddValkeyCacheManager</c> throw. For a manager for one type only, register it yourself after the call.
     /// </summary>
     public Type? CustomImplementation { get; set; }
@@ -35,7 +35,7 @@ public class ValkeyCacheManagerOptions
     /// Called with the key and the error when stored data cannot be read. The read still returns a miss.
     /// For unreadable JSON, the exception message can quote part of the data. For an unreadable expiry field the
     /// exception is a <see cref="FormatException"/> with no stored data in it, and the callback can also run during
-    /// <c>TryRefreshAsync</c>. An exception thrown by this callback is caught and logged.
+    /// <c>RefreshAsync</c>. An exception thrown by this callback is caught and logged.
     /// </summary>
     public Action<string, Exception>? OnDeserializationError { get; set; }
 }

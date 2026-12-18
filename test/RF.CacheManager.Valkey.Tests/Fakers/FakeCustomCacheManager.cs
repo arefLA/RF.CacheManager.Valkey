@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Caching.Distributed;
@@ -27,30 +28,25 @@ public sealed class FakeCustomCacheManager<TEntity>(ValkeyCacheManager<TEntity> 
         return inner.GetOrSetAsync(key, factory, options, cancellationToken);
     }
 
-    public Task SetAsync(string key, TEntity entity, CancellationToken cancellationToken = default)
-    {
-        Interlocked.Increment(ref Calls);
-        return inner.SetAsync(key, entity, cancellationToken);
-    }
-
-    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions options,
+    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
         Interlocked.Increment(ref Calls);
         return inner.SetAsync(key, entity, options, cancellationToken);
     }
 
-    public Task RefreshAsync(string key, CancellationToken cancellationToken = default)
+    public Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
+    {
+        Interlocked.Increment(ref Calls);
+        return inner.SetAsync(key, entity, tags, options, cancellationToken);
+    }
+
+    public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
         => inner.RefreshAsync(key, cancellationToken);
 
-    public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default)
-        => inner.TryRefreshAsync(key, cancellationToken);
-
-    public Task RemoveAsync(string key, CancellationToken cancellationToken = default)
+    public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
         => inner.RemoveAsync(key, cancellationToken);
-
-    public Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default)
-        => inner.TryRemoveAsync(key, cancellationToken);
 }
 
 /// <summary>Base for invalid custom implementations in tests: every member throws.</summary>
@@ -62,15 +58,14 @@ public abstract class UnusableManager<TEntity> : IValkeyCacheManager<TEntity> wh
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
         where TResult : TEntity? => throw new NotSupportedException();
 
-    public Task SetAsync(string key, TEntity entity, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-
-    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions options,
+    public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default) => throw new NotSupportedException();
 
-    public Task RefreshAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public Task<bool> TryRefreshAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public Task RemoveAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
-    public Task<bool> TryRemoveAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
+        DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+
+    public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+    public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default) => throw new NotSupportedException();
 }
 
 /// <summary>A manager for one type: the BUG-6 case. Not valid as a CustomImplementation.</summary>

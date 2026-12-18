@@ -44,12 +44,12 @@ public class TlsIntegrationTests
     {
         await using var provider = Provider(trustCa: true);
         var cache = provider.GetRequiredService<IValkeyCacheManager<Person>>();
-        var tags = provider.GetRequiredService<IValkeyTagCache<Person>>();
+        var evictor = provider.GetRequiredService<IValkeyTagEvictor>();
 
-        await tags.SetAsync("a", new Person { Id = 1 }, null, ["group"]);
-        await tags.SetAsync("b", new Person { Id = 2 }, null, ["group"]);
+        await cache.SetAsync("a", new Person { Id = 1 }, ["group"]);
+        await cache.SetAsync("b", new Person { Id = 2 }, ["group"]);
 
-        Assert.Equal(2, await tags.EvictByTagAsync("group"));
+        Assert.Equal(2, await evictor.EvictByTagAsync("group"));
         Assert.Null(await cache.GetAsync("a"));
         Assert.Null(await cache.GetAsync("b"));
     }
@@ -64,7 +64,7 @@ public class TlsIntegrationTests
             new Microsoft.Extensions.Caching.Distributed.DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(1) });
 
         Assert.NotNull(await cache.GetAsync("p"));
-        Assert.True(await cache.TryRefreshAsync("p"));
+        Assert.True(await cache.RefreshAsync("p"));
     }
 
     [TlsIntegrationFact]

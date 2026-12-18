@@ -1,3 +1,4 @@
+using System.Threading;
 using System;
 using System.Collections.Generic;
 using System.Text;
@@ -41,24 +42,12 @@ public class ValkeyCacheManagerTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("  ")]
-    public async Task BlankKey_GetReturnsNull_TryMethodsReturnFalse(string? key)
-    {
-        var cache = Cache();
-
-        Assert.Null(await cache.GetAsync(key!));
-        Assert.False(await cache.TryRefreshAsync(key!));
-        Assert.False(await cache.TryRemoveAsync(key!));
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("  ")]
-    public async Task BlankKey_OtherMethodsThrowArgumentException(string? key)
+    public async Task BlankKey_EveryMethodThrowsArgumentException(string? key)
     {
         var cache = Cache();
         var person = new Person();
 
+        await Assert.ThrowsAnyAsync<ArgumentException>(() => cache.GetAsync(key!));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => cache.SetAsync(key!, person));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => cache.SetAsync(key!, person, new DistributedCacheEntryOptions()));
         await Assert.ThrowsAnyAsync<ArgumentException>(() => cache.RefreshAsync(key!));
@@ -89,26 +78,42 @@ public class ValkeyCacheManagerTests
     }
 
     [Fact]
-    public async Task Remove_DeletesEntry_TryRemoveReturnsTrue()
+    public async Task TypicalUse_RemoveAndRefreshReturnBool_ThroughTheInterface()
+    {
+        Interfaces.IValkeyCacheManager<Person> cache = Cache();
+
+        await cache.SetAsync("k", new Person { Id = 1 });
+
+        bool refreshed = await cache.RefreshAsync("k");
+        bool removed = await cache.RemoveAsync("k");
+        bool removedAgain = await cache.RemoveAsync("k");
+
+        Assert.True(refreshed);
+        Assert.True(removed);
+        Assert.False(removedAgain);
+    }
+
+    [Fact]
+    public async Task Remove_DeletesEntry_ReturnsTrueThenFalse()
     {
         var cache = Cache();
         await cache.SetAsync("k", new Person());
 
-        Assert.True(await cache.TryRemoveAsync("k"));
+        Assert.True(await cache.RemoveAsync("k"));
+        Assert.False(await cache.RemoveAsync("k"));
 
         Assert.Null(await cache.GetAsync("k"));
     }
 
     [Fact]
-    public async Task TryRefresh_MissingKey_ReturnsFalse_ExistingTrue()
+    public async Task Refresh_MissingKey_ReturnsFalse_ExistingTrue()
     {
         var cache = Cache();
-        Assert.False(await cache.TryRefreshAsync("k"));
+        Assert.False(await cache.RefreshAsync("k"));
 
         await cache.SetAsync("k", new Person());
 
-        Assert.True(await cache.TryRefreshAsync("k"));
-        await cache.RefreshAsync("k");
+        Assert.True(await cache.RefreshAsync("k"));
     }
 
     [Fact]
@@ -123,6 +128,33 @@ public class ValkeyCacheManagerTests
         Assert.Equal(1, calls);
         Assert.Equal(3, first.Id);
         Assert.Equal(3, second.Id);
+    }
+
+    [Fact]
+    public async Task Set_NullOptions_UseTheDefaults_LikeNoOptions()
+    {
+        var defaults = new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(5) };
+        _options.DefaultCacheOptions = defaults;
+
+        await Cache().SetAsync("plain", new Person { Id = 1 });
+        await Cache().SetAsync("explicit-null", new Person { Id = 2 }, options: null);
+
+        Assert.Same(defaults, _store.LastOptions["plain"]);
+        Assert.Same(defaults, _store.LastOptions["explicit-null"]);
+    }
+
+    [Fact]
+    public async Task Set_ExplicitOptions_WinOverDefaults_AndTheTokenIsPassedByName()
+    {
+        _options.DefaultCacheOptions = new DistributedCacheEntryOptions { SlidingExpiration = TimeSpan.FromMinutes(5) };
+        var explicitOptions = new DistributedCacheEntryOptions { AbsoluteExpirationRelativeToNow = TimeSpan.FromSeconds(9) };
+        using var cts = new CancellationTokenSource();
+
+        await Cache().SetAsync("k", new Person { Id = 1 }, explicitOptions, cts.Token);
+        await Cache().SetAsync("t", new Person { Id = 2 }, cancellationToken: cts.Token);
+
+        Assert.Same(explicitOptions, _store.LastOptions["k"]);
+        Assert.Same(_options.DefaultCacheOptions, _store.LastOptions["t"]);
     }
 
     [Fact]

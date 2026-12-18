@@ -57,7 +57,7 @@ public class ClusterIntegrationTests() : ServerIntegrationBase(Parse(Servers.Clu
     private async Task WriteMany(IEnumerable<string> names, string tag)
     {
         foreach (var chunk in names.Chunk(100))
-            await Task.WhenAll(chunk.Select(name => Store.SetAsync(name, Value, null, [tag])));
+            await Task.WhenAll(chunk.Select(name => Store.SetAsync(name, Value, [tag])));
     }
 
     [ClusterIntegrationFact]
@@ -82,7 +82,8 @@ public class ClusterIntegrationTests() : ServerIntegrationBase(Parse(Servers.Clu
             var ttl = await (await Db()).KeyTimeToLiveAsync(new ValkeyKey(FullKey(name)));
             Assert.InRange(ttl!.Value.TotalSeconds, 200, 300.01);
 
-            await Store.RemoveAsync(name);
+            Assert.True(await Store.RemoveAsync(name));
+            Assert.False(await Store.RemoveAsync(name));
             Assert.Null(await Store.GetAsync(name));
         }
     }
@@ -136,8 +137,8 @@ public class ClusterIntegrationTests() : ServerIntegrationBase(Parse(Servers.Clu
     public async Task EvictByTag_KeepsAnEntryRewrittenWithoutTheTag()
     {
         var names = OneKeyPerNode();
-        foreach (var name in names) await Store.SetAsync(name, Value, null, ["t"]);
-        await Store.SetAsync(names[1], Value, null); // same key, no tag now
+        foreach (var name in names) await Store.SetAsync(name, Value, ["t"]);
+        await Store.SetAsync(names[1], Value, options: null); // same key, no tag now
 
         var removed = await Store.EvictByTagAsync("t");
 
@@ -151,7 +152,7 @@ public class ClusterIntegrationTests() : ServerIntegrationBase(Parse(Servers.Clu
     public async Task Remove_OfATaggedEntry_TakesItsNameOffTheList()
     {
         var names = OneKeyPerNode();
-        foreach (var name in names) await Store.SetAsync(name, Value, null, ["t"]);
+        foreach (var name in names) await Store.SetAsync(name, Value, ["t"]);
 
         await Store.RemoveAsync(names[0]);
 

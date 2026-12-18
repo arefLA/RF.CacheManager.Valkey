@@ -39,8 +39,34 @@ public class ValkeyCacheManagerIntegrationTests : IAsyncLifetime
         await cache.SetAsync("u1", new Person { Id = 1, Name = "Ada" });
         Assert.Equal("Ada", (await cache.GetAsync("u1"))?.Name);
 
-        await cache.RemoveAsync("u1");
+        Assert.True(await cache.RemoveAsync("u1"));
+        Assert.False(await cache.RemoveAsync("u1"));
         Assert.Null(await cache.GetAsync("u1"));
+    }
+
+    [IntegrationFact]
+    public async Task Remove_OfATaggedEntry_ReturnsTrue_AndRefreshOfAMissingOneFalse()
+    {
+        var cache = Cache<Person>();
+
+        await cache.SetAsync("t1", new Person { Id = 1 }, ["group"]);
+
+        Assert.True(await cache.RefreshAsync("t1"));
+        Assert.True(await cache.RemoveAsync("t1"));
+        Assert.False(await cache.RefreshAsync("t1"));
+        Assert.False(await cache.RemoveAsync("t1"));
+    }
+
+    [IntegrationFact]
+    public async Task ReservedAndBlankKeys_Throw_AgainstARealServer()
+    {
+        var cache = Cache<Person>();
+        var reserved = "__rf_tag__:x";
+
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.GetAsync(reserved));
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.GetAsync(" "));
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.RemoveAsync(reserved));
+        await Assert.ThrowsAsync<ArgumentException>(() => cache.RefreshAsync(" "));
     }
 
     [IntegrationFact]
@@ -54,6 +80,6 @@ public class ValkeyCacheManagerIntegrationTests : IAsyncLifetime
             await cache.GetOrSetAsync("u2", _ => { calls++; return Task.FromResult(new Person { Id = 2 }); }, options);
 
         Assert.Equal(1, calls);
-        Assert.True(await cache.TryRefreshAsync("u2"));
+        Assert.True(await cache.RefreshAsync("u2"));
     }
 }
