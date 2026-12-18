@@ -4,6 +4,7 @@
         <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
         <Nullable>enable</Nullable>
         <PackageId>RF.CacheManager.Valkey</PackageId>
+        <Version>0.1.0</Version>
         <GenerateDocumentationFile>true</GenerateDocumentationFile>
         <Title>RF.CacheManager.Valkey – typed Valkey cache for .NET</Title>
         <Authors>Aref Nozarpour</Authors>
