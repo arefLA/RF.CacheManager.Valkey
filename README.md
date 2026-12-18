@@ -18,6 +18,8 @@ public class UserService(IValkeyCacheManager<User> cache)
 
 Async only (Glide has no sync API), `net8.0` and `net10.0`. Entries can also carry tags, and one call removes every entry with a tag (`IValkeyTagEvictor`). See [the package README](src/RF.CacheManager.Valkey/README.md) for expiry, tag eviction, connection strings, corrupt-data reporting and custom implementations.
 
+AI tools: [`llms.txt`](llms.txt) is a short guide to the package. The XML docs ship with the package and include a code example for each method you call.
+
 ## Sample
 
 [`Sample/`](Sample/README.md) is a small ASP.NET Core app that shows registration, Get/Set/Remove and tag eviction. It includes a `docker-compose.yml` that starts Valkey.

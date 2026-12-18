@@ -1,0 +1,46 @@
+# RF.CacheManager.Valkey
+
+> A typed Valkey cache for .NET (`net8.0`, `net10.0`), built on the official Valkey.Glide client. Inject `IValkeyCacheManager<T>` to get, set, refresh and remove entries. Nothing is released yet.
+
+## Setup
+
+```csharp
+builder.Services.AddValkeyCacheManager("localhost:6379", options =>
+{
+    options.InstanceName = "myapp:";
+});
+
+public class UserService(IValkeyCacheManager<User> cache)
+{
+    public Task<User> GetAsync(int id, CancellationToken ct) =>
+        cache.GetOrSetAsync($"user:{id}", token => LoadUserAsync(id, token), cancellationToken: ct);
+}
+```
+
+## Methods on `IValkeyCacheManager<T>`
+
+- `GetAsync(key)`: the value, or `null` on a miss.
+- `GetOrSetAsync(key, factory, options?)`: the cached value, or calls `factory` and stores the result. A `null` result is not stored.
+- `SetAsync(key, value, options?)`: stores a value. Without `options`, `DefaultCacheOptions` apply.
+- `SetAsync(key, value, tags, options?)`: stores a value with tags.
+- `RefreshAsync(key)`: moves the sliding expiry forward. Returns `true` if the entry exists.
+- `RemoveAsync(key)`: removes the entry. Returns `true` if one was removed.
+- `IValkeyTagEvictor.EvictByTagAsync(tag)`: removes every entry with that tag, of any type. Returns how many.
+
+## Rules
+
+- Async only. Glide has no synchronous API.
+- Pass the cancellation token by name: `cancellationToken: ct`. The third positional argument is `options` (or `tags`).
+- A null or blank key throws. A key starting with `__rf_tag__:` is reserved and throws.
+- A `null` value makes `SetAsync` throw `ArgumentNullException`.
+- Expiry uses `DistributedCacheEntryOptions`. An absolute time in the past, or a zero or negative span, throws `ArgumentOutOfRangeException`.
+- A tag is non-empty, has no space at either end, is at most 256 characters, and an entry has at most 32 tags.
+- Call `AddValkeyCacheManager` once. A second call on the same service collection throws.
+- Use a different key for each type. `GetOrSetAsync` throws `InvalidOperationException` when the cached value is a different type from the one asked for.
+- Alpine (musl) Linux is not supported: the Glide package has no native library for it.
+
+## Links
+
+- [Package README](https://github.com/arefLA/RF.CacheManager.Valkey/blob/main/src/RF.CacheManager.Valkey/README.md): expiry, tag eviction, connection strings, custom implementations.
+- [Sample app](https://github.com/arefLA/RF.CacheManager.Valkey/blob/main/Sample/README.md): ASP.NET Core demo.
+- [Changelog](https://github.com/arefLA/RF.CacheManager.Valkey/blob/main/CHANGELOG.md)

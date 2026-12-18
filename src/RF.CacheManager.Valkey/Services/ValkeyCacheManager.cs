@@ -32,6 +32,7 @@ public sealed class ValkeyCacheManager<TEntity>(
     // stays true.
     private static readonly ConditionalWeakTable<JsonSerializerOptions, ConcurrentDictionary<Type, bool>> PassedChecks = new();
 
+    /// <inheritdoc/>
     public async Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
@@ -41,6 +42,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         return cached is null ? null : Deserialize(key, cached);
     }
 
+    /// <inheritdoc/>
     public async Task<TResult> GetOrSetAsync<TResult>(string key, Func<CancellationToken, Task<TResult>> factory,
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
         where TResult : TEntity?
@@ -74,6 +76,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         return entity;
     }
 
+    /// <inheritdoc/>
     public Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default)
     {
@@ -84,6 +87,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         return store.SetAsync(key, Serialize(entity), options ?? settings.DefaultCacheOptions, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
     {
@@ -95,6 +99,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         return store.SetAsync(key, Serialize(entity), tags, options ?? settings.DefaultCacheOptions, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);
@@ -103,6 +108,7 @@ public sealed class ValkeyCacheManager<TEntity>(
         return store.RefreshAsync(key, cancellationToken);
     }
 
+    /// <inheritdoc/>
     public Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default)
     {
         KeyGuard.ThrowIfNullOrWhiteSpace(key);

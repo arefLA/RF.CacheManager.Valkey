@@ -17,5 +17,10 @@ public interface IValkeyTagEvictor
     /// <param name="tag">The tag to evict.</param>
     /// <param name="cancellationToken">Optional. Cancels the wait for the operation.</param>
     /// <exception cref="System.ArgumentException">The tag is not valid.</exception>
+    /// <example>
+    /// <code>
+    /// var removed = await evictor.EvictByTagAsync("tenant:7", ct);
+    /// </code>
+    /// </example>
     Task<long> EvictByTagAsync(string tag, CancellationToken cancellationToken = default);
 }

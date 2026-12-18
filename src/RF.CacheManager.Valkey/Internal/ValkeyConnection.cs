@@ -29,7 +29,7 @@ internal sealed class ValkeyConnection : IAsyncDisposable, IDisposable
         Task<ConnectionMultiplexer> connect;
         lock (_lock)
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (_disposed) throw Disposed();
             if (_connect is null || _connect.IsFaulted || _connect.IsCanceled)
                 _connect = _connectAsync();
             connect = _connect;
@@ -43,11 +43,11 @@ internal sealed class ValkeyConnection : IAsyncDisposable, IDisposable
         catch (Exception) when (_disposed && !cancellationToken.IsCancellationRequested)
         {
             // Disposed while connecting: say so, not whatever the connect failed with.
-            throw new ObjectDisposedException(nameof(ValkeyConnection));
+            throw Disposed();
         }
 
         // Dispose may have run while this call waited, and it closes the client the connect produced.
-        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_disposed) throw Disposed();
         return multiplexer.GetDatabase();
     }
 
@@ -98,4 +98,7 @@ internal sealed class ValkeyConnection : IAsyncDisposable, IDisposable
             return _connect;
         }
     }
+
+    private static ObjectDisposedException Disposed() => new(nameof(ValkeyConnection),
+        "The Valkey connection was closed because the service provider was disposed. Do not use the cache after the app has started shutting down.");
 }

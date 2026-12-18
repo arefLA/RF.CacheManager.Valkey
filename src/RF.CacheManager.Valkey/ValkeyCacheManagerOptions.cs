@@ -5,6 +5,18 @@ using Microsoft.Extensions.Caching.Distributed;
 namespace RF.CacheManager.Valkey;
 
 /// <summary>Settings for <c>AddValkeyCacheManager</c>.</summary>
+/// <example>
+/// <code>
+/// builder.Services.AddValkeyCacheManager("localhost:6379", options =&gt;
+/// {
+///     options.InstanceName = "myapp:";
+///     options.DefaultCacheOptions = new DistributedCacheEntryOptions
+///     {
+///         SlidingExpiration = TimeSpan.FromMinutes(20)
+///     };
+/// });
+/// </code>
+/// </example>
 public class ValkeyCacheManagerOptions
 {
     /// <summary>Text put in front of every key, so several apps can share one Valkey server. Default: none.</summary>

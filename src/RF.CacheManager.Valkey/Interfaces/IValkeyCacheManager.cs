@@ -20,6 +20,12 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
     /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
     /// <remarks>Stored data that cannot be read is reported through the logger and
     /// <see cref="ValkeyCacheManagerOptions.OnDeserializationError"/>, then treated as a miss.</remarks>
+    /// <example>
+    /// <code>
+    /// var user = await cache.GetAsync("user:42", cancellationToken: ct);
+    /// if (user is null) { /* not cached */ }
+    /// </code>
+    /// </example>
     Task<TEntity?> GetAsync(string key, CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -34,6 +40,11 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
     /// <exception cref="ArgumentOutOfRangeException">The expiry options (given or default) are not valid, for example an absolute time in the past. Thrown on a cache miss, before <paramref name="factory"/> runs.</exception>
     /// <exception cref="InvalidOperationException">The cached value is a different type from <typeparamref name="TResult"/>, or <typeparamref name="TResult"/> would lose data when stored.</exception>
     /// <remarks>A null result from <paramref name="factory"/> is returned and not stored.</remarks>
+    /// <example>
+    /// <code>
+    /// var user = await cache.GetOrSetAsync("user:42", token =&gt; LoadUserAsync(42, token), cancellationToken: ct);
+    /// </code>
+    /// </example>
     Task<TResult> GetOrSetAsync<TResult>(string key, Func<CancellationToken, Task<TResult>> factory,
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default)
         where TResult : TEntity?;
@@ -46,6 +57,14 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
     /// <exception cref="ArgumentException">The key is null, whitespace or reserved.</exception>
     /// <exception cref="ArgumentNullException"><paramref name="entity"/> is null.</exception>
     /// <exception cref="ArgumentOutOfRangeException">The expiry options are not valid, for example an absolute time in the past.</exception>
+    /// <example>
+    /// <code>
+    /// await cache.SetAsync("user:42", user, new DistributedCacheEntryOptions
+    /// {
+    ///     AbsoluteExpirationRelativeToNow = TimeSpan.FromMinutes(5)
+    /// }, ct);
+    /// </code>
+    /// </example>
     Task SetAsync(string key, TEntity entity, DistributedCacheEntryOptions? options = null,
         CancellationToken cancellationToken = default);
 
@@ -65,16 +84,32 @@ public interface IValkeyCacheManager<TEntity> where TEntity : class
     /// It can also keep the name of an entry that was written again with other tags: removing the entry does not clean the old tag's list,
     /// so the name stays until that tag is evicted (or, if the earlier write had an absolute expiry, until time prunes it).
     /// </remarks>
+    /// <example>
+    /// <code>
+    /// await cache.SetAsync("user:42", user, ["tenant:7"], cancellationToken: ct);
+    /// // Later: await evictor.EvictByTagAsync("tenant:7", ct);
+    /// </code>
+    /// </example>
     Task SetAsync(string key, TEntity entity, IReadOnlyCollection<string> tags,
         DistributedCacheEntryOptions? options = null, CancellationToken cancellationToken = default);
 
     /// <summary>Moves the sliding expiry of an entry forward.</summary>
     /// <returns>True when the entry exists (its sliding expiry is moved if it has one); false when it is missing, expired or cannot be read.</returns>
     /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
+    /// <example>
+    /// <code>
+    /// var exists = await cache.RefreshAsync("user:42", ct);
+    /// </code>
+    /// </example>
     Task<bool> RefreshAsync(string key, CancellationToken cancellationToken = default);
 
     /// <summary>Removes an entry.</summary>
     /// <returns>True when an entry was removed; false when there was none.</returns>
     /// <exception cref="ArgumentException">The key is null, whitespace or reserved (starts with <c>__rf_tag__:</c>).</exception>
+    /// <example>
+    /// <code>
+    /// var removed = await cache.RemoveAsync("user:42", ct);
+    /// </code>
+    /// </example>
     Task<bool> RemoveAsync(string key, CancellationToken cancellationToken = default);
 }

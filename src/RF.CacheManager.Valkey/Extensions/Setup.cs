@@ -9,6 +9,7 @@ using Valkey.Glide;
 
 namespace RF.CacheManager.Valkey.Extensions;
 
+/// <summary>Registers the Valkey cache services. Call <c>AddValkeyCacheManager</c> once.</summary>
 public static class Setup
 {
     /// <summary>
@@ -22,6 +23,14 @@ public static class Setup
     /// <exception cref="ArgumentException">The connection string is blank or uses an unsupported keyword, or
     /// <see cref="ValkeyCacheManagerOptions.CustomImplementation"/> is not valid.</exception>
     /// <exception cref="InvalidOperationException">This was already called on the same <paramref name="services"/>. Call it once.</exception>
+    /// <example>
+    /// <code>
+    /// builder.Services.AddValkeyCacheManager("localhost:6379", options =&gt;
+    /// {
+    ///     options.InstanceName = "myapp:";
+    /// });
+    /// </code>
+    /// </example>
     public static IServiceCollection AddValkeyCacheManager(
         this IServiceCollection services,
         string? connectionString,
@@ -38,6 +47,12 @@ public static class Setup
     /// <paramref name="configuration"/>.
     /// </summary>
     /// <exception cref="InvalidOperationException">This was already called on the same <paramref name="services"/>. Call it once.</exception>
+    /// <example>
+    /// <code>
+    /// var configuration = ConfigurationOptions.Parse("localhost:6379,ssl=true");
+    /// builder.Services.AddValkeyCacheManager(configuration);
+    /// </code>
+    /// </example>
     public static IServiceCollection AddValkeyCacheManager(
         this IServiceCollection services,
         ConfigurationOptions configuration,

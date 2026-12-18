@@ -19,7 +19,7 @@ internal static class TagKeys
     public static void ThrowIfReserved(string key)
     {
         if (IsReserved(key))
-            throw new ArgumentException($"Keys starting with '{ReservedPrefix}' are reserved for tag lists.", nameof(key));
+            throw new ArgumentException($"Keys starting with '{ReservedPrefix}' are reserved for tag lists. Use a key that does not start with it, for example \"user:42\".", nameof(key));
     }
 
     /// <summary>The key of the list of entry keys that carry the tag. Includes the instance prefix, so apps do not share tags.</summary>
@@ -29,11 +29,11 @@ internal static class TagKeys
     {
         ArgumentNullException.ThrowIfNull(tag, paramName);
         if (tag.Length == 0 || string.IsNullOrWhiteSpace(tag))
-            throw new ArgumentException("A tag must not be empty.", paramName);
+            throw new ArgumentException("A tag must not be empty. Pass a non-blank text, for example \"tenant:7\".", paramName);
         if (tag != tag.Trim())
-            throw new ArgumentException("A tag must not start or end with a space.", paramName);
+            throw new ArgumentException("A tag must not start or end with a space. Trim it first, for example tag.Trim().", paramName);
         if (tag.Length > MaxTagLength)
-            throw new ArgumentException($"A tag can be at most {MaxTagLength} characters.", paramName);
+            throw new ArgumentException($"A tag can be at most {MaxTagLength} characters. Use a shorter tag, or a short id instead of long text.", paramName);
     }
 
     /// <summary>Checks the tags and returns them without duplicates (tags are case-sensitive).</summary>
@@ -44,7 +44,7 @@ internal static class TagKeys
 
         var distinct = tags.Distinct(StringComparer.Ordinal).ToArray();
         if (distinct.Length > MaxTags)
-            throw new ArgumentException($"An entry can have at most {MaxTags} tags.", nameof(tags));
+            throw new ArgumentException($"An entry can have at most {MaxTags} tags. Pass fewer tags, or group them into broader ones.", nameof(tags));
         return distinct;
     }
 
