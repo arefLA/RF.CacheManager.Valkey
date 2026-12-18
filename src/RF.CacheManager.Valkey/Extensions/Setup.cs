@@ -49,6 +49,8 @@ public static class Setup
     /// <exception cref="InvalidOperationException">This was already called on the same <paramref name="services"/>. Call it once.</exception>
     /// <example>
     /// <code>
+    /// using Valkey.Glide;
+    ///
     /// var configuration = ConfigurationOptions.Parse("localhost:6379,ssl=true");
     /// builder.Services.AddValkeyCacheManager(configuration);
     /// </code>

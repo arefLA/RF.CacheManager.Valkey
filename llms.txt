@@ -34,7 +34,7 @@ public class UserService(IValkeyCacheManager<User> cache)
 - A null or blank key throws. A key starting with `__rf_tag__:` is reserved and throws.
 - A `null` value makes `SetAsync` throw `ArgumentNullException`.
 - Expiry uses `DistributedCacheEntryOptions`. An absolute time in the past, or a zero or negative span, throws `ArgumentOutOfRangeException`.
-- A tag is non-empty, has no space at either end, is at most 256 characters, and an entry has at most 32 tags.
+- A tag is not blank, has no leading or trailing whitespace, is at most 256 characters, and an entry has at most 32 tags.
 - Call `AddValkeyCacheManager` once. A second call on the same service collection throws.
 - Use a different key for each type. `GetOrSetAsync` throws `InvalidOperationException` when the cached value is a different type from the one asked for.
 - Alpine (musl) Linux is not supported: the Glide package has no native library for it.
